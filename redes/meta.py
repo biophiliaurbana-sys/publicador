@@ -46,15 +46,18 @@ def bajar_video(token, video_id, destino):
     return destino
 
 
-def version_ligera(video):
-    """Copia con menos bitrate (mismo formato) para reintentar en Instagram, que a ratos se atraganta."""
-    ligero = video.rsplit(".", 1)[0] + "_ligero.mp4"
+def version_ligera(video, tope="3500k"):
+    """Copia más liviana (mismo formato, 1080x1920, 30 cuadros) para Instagram, que a ratos se atraganta con los
+    videos pesados (error 2207076). Se usa desde el primer intento con tope de 3,5 Mbps; en los reintentos baja a 2,5."""
+    ligero = video.rsplit(".", 1)[0] + f"_ligero{tope}.mp4"
     if not os.path.exists(ligero):
         if not shutil.which("ffmpeg"):
             subprocess.run("sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null", shell=True, check=True)
+        buf = f"{int(tope[:-1]) * 2}k"
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-c:v", "libx264", "-profile:v", "high", "-level:v", "4.2",
-                        "-pix_fmt", "yuv420p", "-crf", "23", "-maxrate", "5M", "-bufsize", "10M", "-g", "60", "-r", "30",
+                        "-pix_fmt", "yuv420p", "-crf", "23", "-maxrate", tope, "-bufsize", buf, "-g", "60", "-r", "30",
                         "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", ligero], check=True)
+        print(f"Instagram: versión liviana ({os.path.getsize(video) // 1000000} MB → {os.path.getsize(ligero) // 1000000} MB)")
     return ligero
 
 
@@ -163,8 +166,10 @@ def instagram(token, video, texto, ligero=False, portada=None, prueba=None):
     ig = (cuenta(token).get("instagram_business_account") or {}).get("id")
     if not ig:
         raise ErrorMeta("La página no tiene un Instagram profesional conectado.")
-    if ligero:
-        video = version_ligera(video)
+    try:   # siempre liviano para Instagram (primer intento 3,5 Mbps; reintentos 2,5 Mbps)
+        video = version_ligera(video, "2500k" if ligero else "3500k")
+    except Exception as e:   # si ffmpeg falla, va el original
+        print(f"aviso: no pude hacer la versión liviana ({e}); va el video original")
     extra = {}
     if portada:
         try:
