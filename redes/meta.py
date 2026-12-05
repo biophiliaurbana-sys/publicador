@@ -207,3 +207,23 @@ def instagram(token, video, texto, ligero=False, portada=None, prueba=None):
     else:
         raise ErrorMeta("Instagram tardó demasiado en procesar el video.")
     return pedir("POST", f"{API}/{ig}/media_publish", {"creation_id": c["id"], "access_token": token})["id"]
+
+
+def diagnostico_instagram(token, video):
+    """Sube el video a Instagram como BORRADOR (nunca se publica: no se llama a media_publish) y devuelve qué dice Meta.
+    Sirve para saber si Instagram rechaza la cuenta entera o solo ciertos videos (error 2207076)."""
+    ig = (cuenta(token).get("instagram_business_account") or {}).get("id")
+    if not ig:
+        return "la página no tiene Instagram"
+    c = pedir("POST", f"{API}/{ig}/media", {"media_type": "REELS", "upload_type": "resumable", "caption": "prueba",
+                                           "share_to_feed": "false", "access_token": token})
+    try:
+        subir(c["uri"], token, video)
+    except ErrorMeta as e:
+        return f"rechazó la subida al instante ({' '.join(str(e).split())[:200]})"
+    for _ in range(60):
+        s = pedir("GET", f"{API}/{c['id']}?fields=status_code,status&access_token={token}")
+        if s.get("status_code") in ("FINISHED", "ERROR"):
+            return f"{s.get('status_code')} {s.get('status') or ''}".strip()
+        time.sleep(10)
+    return "sigue procesando después de 10 min"
