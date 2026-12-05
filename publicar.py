@@ -314,7 +314,7 @@ def probar_claves():
 def diagnostico_ig():
     """diagnostico_ig.txt, una línea por prueba (en "solo probar"; todo va a Instagram como BORRADOR, nunca se publica):
       mi-pagina                          → video de prueba de 5 s (¿falla la cuenta o el video?)
-      mi-pagina dueño/repo etiqueta      → el video de ese release en 3 versiones: tal cual (liviano), con su imagen
+      mi-pagina dueño/repo etiqueta      → el video de ese release en 4 versiones: tal cual (liviano), cortado a 59 s, con su imagen
                                            pero SIN sonido, y con su sonido pero imagen de prueba (¿es el audio o la imagen?)"""
     import subprocess
     archivo = os.path.join(AQUI, "diagnostico_ig.txt")
@@ -356,7 +356,9 @@ def diagnostico_ig():
                    *comun, f"{base}-sin-sonido.mp4")
                 ff("-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30", "-i", orig, "-map", "0:v", "-map", "1:a", "-shortest",
                    *comun, f"{base}-solo-sonido.mp4")
+                ff("-i", orig, "-t", "59", *comun, f"{base}-59s.mp4")
                 pruebas += [(f"{etiqueta} tal cual", f"{base}-tal-cual.mp4"),
+                            (f"{etiqueta} cortado a 59 s", f"{base}-59s.mp4"),
                             (f"{etiqueta} SIN sonido", f"{base}-sin-sonido.mp4"),
                             (f"{etiqueta} solo su sonido (imagen de prueba)", f"{base}-solo-sonido.mp4")]
         except Exception as ex:
