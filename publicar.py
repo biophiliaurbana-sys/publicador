@@ -11,7 +11,7 @@ arman su contenido solas (columna "repo" de la pestaña paginas, secreto LLAVE_R
 Cada red se marca apenas sale, así un reintento nunca la repite. Si una red falla, las otras salen igual y la
 que falló se reintenta cada hora con una versión más liviana; a la 3.ª vuelta llega un aviso y a las 24 h se deja.
 Las claves vienen todas juntas en la variable SECRETOS (JSON); cada página dice en su archivo cuál usa."""
-import datetime, json, os, re, sys, urllib.request
+import datetime, json, os, re, shutil, sys, urllib.request
 from zoneinfo import ZoneInfo
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
@@ -311,6 +311,32 @@ def probar_claves():
     return malas
 
 
+def diagnostico_ig():
+    """diagnostico_ig.txt (nombres de página, uno por línea): en "solo probar", manda a Instagram un video de prueba de
+    5 s como BORRADOR (no se publica) y muestra si Meta lo acepta. Para separar "falla la cuenta" de "falla el video"."""
+    import subprocess
+    archivo = os.path.join(AQUI, "diagnostico_ig.txt")
+    if not os.path.exists(archivo):
+        return
+    video = os.path.join(AQUI, "bajados", "diagnostico-ig.mp4")
+    os.makedirs(os.path.dirname(video), exist_ok=True)
+    if not shutil.which("ffmpeg"):
+        subprocess.run("sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null", shell=True, check=True)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30:d=5",
+                    "-f", "lavfi", "-i", "sine=f=440:r=48000:d=5", "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart", video], check=True)
+    for nombre in [l.strip() for l in open(archivo, encoding="utf-8") if l.strip() and not l.startswith("#")]:
+        pag = PAGINAS.get(nombre)
+        if not pag or "instagram" not in pag["redes"]:
+            print(f"diagnóstico IG {nombre}: no es una página con Instagram")
+            continue
+        try:
+            print(f"diagnóstico IG {nombre} (video de prueba 5 s, borrador sin publicar): "
+                  f"{meta.diagnostico_instagram(SECRETOS[pag['meta']], video)}")
+        except Exception as ex:
+            print(f"diagnóstico IG {nombre}: error ({' '.join(str(ex).split())[:300]})")
+
+
 def prueba_youtube():
     """Sube a cada canal un video de 3 s PRIVADO, con el nombre de la página en el título: así se ve en YouTube Studio
     que cada llave sube al canal correcto. No publica nada visible."""
@@ -441,6 +467,7 @@ def main():
     cargar_config(token)
     if PRUEBA:
         probar_claves()
+        diagnostico_ig()
     llave = SECRETOS.get("LLAVE_REPOS")
     gh_repos.LLAVES = {k[6:].lower(): v for k, v in SECRETOS.items()   # LLAVE_<DUEÑO>: ver redes/github.py
                        if k.startswith("LLAVE_") and k != "LLAVE_REPOS" and v}
