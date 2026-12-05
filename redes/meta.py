@@ -181,7 +181,9 @@ def instagram(token, video, texto, ligero=False, portada=None, prueba=None):
         extra["trial_params"] = json.dumps({"graduation_strategy": "SS_PERFORMANCE" if prueba == "auto" else "MANUAL"})
         feed = {}
         print(f"Instagram: Reel de prueba ({extra['trial_params']})")
-    for n in range(3):   # a ratos Meta rechaza la subida y minutos después la acepta
+    intentos = 8   # Meta rechaza al azar la subida de videos de más de ~15 s (dic 2026: el mismo video cortado a 15 y 40 s
+    # entró y a 30 y 50 s no; probado con diagnostico_ig.txt). Cada intento es como tirar una moneda: se insiste varias veces.
+    for n in range(intentos):
         c = pedir("POST", f"{API}/{ig}/media", {"media_type": "REELS", "upload_type": "resumable", "caption": texto,
                                                "access_token": token, **feed, **extra})
         try:
@@ -189,14 +191,14 @@ def instagram(token, video, texto, ligero=False, portada=None, prueba=None):
             break
         except ErrorMeta as e:
             print(f"aviso: Instagram rechazó la subida ({e})")
-            if n == 2:
+            if n == intentos - 1:
                 # plan B: el video se sube oculto a la página de Facebook y se le pasa a Instagram ese enlace
                 c = pedir("POST", f"{API}/{ig}/media", {"media_type": "REELS", "video_url": enlace_oculto(token, video),
                                                        "caption": texto, "access_token": token,
                                                        **feed, **extra})
                 break
-            print("reintento en 2 minutos")
-            time.sleep(120)
+            print(f"reintento {n + 2} de {intentos} en 45 s")
+            time.sleep(45)
     for _ in range(60):   # Instagram procesa el video (hasta ~10 min)
         s = pedir("GET", f"{API}/{c['id']}?fields=status_code,status&access_token={token}")
         if s.get("status_code") == "FINISHED":
