@@ -312,29 +312,64 @@ def probar_claves():
 
 
 def diagnostico_ig():
-    """diagnostico_ig.txt (nombres de página, uno por línea): en "solo probar", manda a Instagram un video de prueba de
-    5 s como BORRADOR (no se publica) y muestra si Meta lo acepta. Para separar "falla la cuenta" de "falla el video"."""
+    """diagnostico_ig.txt, una línea por prueba (en "solo probar"; todo va a Instagram como BORRADOR, nunca se publica):
+      mi-pagina                          → video de prueba de 5 s (¿falla la cuenta o el video?)
+      mi-pagina dueño/repo etiqueta      → el video de ese release en 4 versiones: tal cual (liviano), cortado a 59 s, con su imagen
+                                           pero SIN sonido, y con su sonido pero imagen de prueba (¿es el audio o la imagen?)"""
     import subprocess
     archivo = os.path.join(AQUI, "diagnostico_ig.txt")
     if not os.path.exists(archivo):
         return
-    video = os.path.join(AQUI, "bajados", "diagnostico-ig.mp4")
-    os.makedirs(os.path.dirname(video), exist_ok=True)
+    carpeta = os.path.join(AQUI, "bajados", "diagnostico-ig")
+    os.makedirs(carpeta, exist_ok=True)
     if not shutil.which("ffmpeg"):
         subprocess.run("sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null", shell=True, check=True)
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30:d=5",
-                    "-f", "lavfi", "-i", "sine=f=440:r=48000:d=5", "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart", video], check=True)
-    for nombre in [l.strip() for l in open(archivo, encoding="utf-8") if l.strip() and not l.startswith("#")]:
+
+    def ff(*args):
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *args], check=True)
+
+    comun = ["-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", "30", "-maxrate", "3500k",
+             "-bufsize", "7000k", "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart"]
+    for linea in [l.strip() for l in open(archivo, encoding="utf-8") if l.strip() and not l.startswith("#")]:
+        nombre, *release = linea.split()
         pag = PAGINAS.get(nombre)
         if not pag or "instagram" not in pag["redes"]:
             print(f"diagnóstico IG {nombre}: no es una página con Instagram")
             continue
+        pruebas = []
         try:
-            print(f"diagnóstico IG {nombre} (video de prueba 5 s, borrador sin publicar): "
-                  f"{meta.diagnostico_instagram(SECRETOS[pag['meta']], video)}")
+            if not release:
+                v = os.path.join(carpeta, "prueba-5s.mp4")
+                ff("-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30:d=5", "-f", "lavfi", "-i", "sine=f=440:r=48000:d=5", *comun, v)
+                pruebas.append(("video de prueba 5 s", v))
+            else:
+                repo, etiqueta = release
+                rel = gh_repos.pedir(SECRETOS.get("LLAVE_REPOS"), "GET", f"/repos/{repo}/releases/tags/{etiqueta}")
+                mp4 = next((a for a in rel.get("assets", []) if a["name"].lower().endswith((".mp4", ".mov"))), None)
+                if not mp4:
+                    print(f"diagnóstico IG {etiqueta}: el release ya no tiene video")
+                    continue
+                orig = gh_repos.bajar(SECRETOS.get("LLAVE_REPOS"), repo, mp4["id"], os.path.join(carpeta, f"{etiqueta}.mp4"))
+                base = os.path.join(carpeta, etiqueta)
+                ff("-i", orig, *comun, f"{base}-tal-cual.mp4")
+                ff("-i", orig, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v", "-map", "1:a", "-shortest",
+                   *comun, f"{base}-sin-sonido.mp4")
+                ff("-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30", "-i", orig, "-map", "0:v", "-map", "1:a", "-shortest",
+                   *comun, f"{base}-solo-sonido.mp4")
+                ff("-i", orig, "-t", "59", *comun, f"{base}-59s.mp4")
+                pruebas += [(f"{etiqueta} tal cual", f"{base}-tal-cual.mp4"),
+                            (f"{etiqueta} cortado a 59 s", f"{base}-59s.mp4"),
+                            (f"{etiqueta} SIN sonido", f"{base}-sin-sonido.mp4"),
+                            (f"{etiqueta} solo su sonido (imagen de prueba)", f"{base}-solo-sonido.mp4")]
         except Exception as ex:
-            print(f"diagnóstico IG {nombre}: error ({' '.join(str(ex).split())[:300]})")
+            print(f"diagnóstico IG {nombre}: no pude preparar la prueba ({' '.join(str(ex).split())[:300]})")
+            continue
+        for titulo, v in pruebas:
+            try:
+                print(f"diagnóstico IG {nombre} ({titulo}, borrador sin publicar): "
+                      f"{meta.diagnostico_instagram(SECRETOS[pag['meta']], v)}")
+            except Exception as ex:
+                print(f"diagnóstico IG {nombre} ({titulo}): error ({' '.join(str(ex).split())[:300]})")
 
 
 def prueba_youtube():

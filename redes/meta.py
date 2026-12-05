@@ -222,8 +222,12 @@ def diagnostico_instagram(token, video):
     except ErrorMeta as e:
         return f"rechazó la subida al instante ({' '.join(str(e).split())[:200]})"
     for _ in range(60):
-        s = pedir("GET", f"{API}/{c['id']}?fields=status_code,status&access_token={token}")
+        try:   # copyright_check_status: si Meta revisa derechos de autor del audio/video (no siempre existe)
+            s = pedir("GET", f"{API}/{c['id']}?fields=status_code,status,copyright_check_status&access_token={token}")
+        except ErrorMeta:
+            s = pedir("GET", f"{API}/{c['id']}?fields=status_code,status&access_token={token}")
         if s.get("status_code") in ("FINISHED", "ERROR"):
-            return f"{s.get('status_code')} {s.get('status') or ''}".strip()
+            cc = s.get("copyright_check_status")
+            return f"{s.get('status_code')} {s.get('status') or ''}".strip() + (f" · derechos de autor: {json.dumps(cc)}" if cc else "")
         time.sleep(10)
     return "sigue procesando después de 10 min"
