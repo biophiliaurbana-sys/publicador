@@ -16,12 +16,14 @@ def _pedir(req):
         raise ErrorYouTube(f"YouTube respondió error {e.code}: {e.read()[:400].decode(errors='replace')}")
 
 
-def subir(acceso, video, titulo, descripcion, privacidad="public"):
+def subir(acceso, video, titulo, descripcion, privacidad="public", etiquetas=None):
     # containsSyntheticMedia: False = la respuesta "No" de "Uso de la IA" en YouTube Studio (sin etiqueta de IA).
     # Es lo correcto mientras los videos no muestren personas reales diciendo cosas que no dijeron, ni escenas o
     # hechos reales falsos de aspecto realista, ni música hecha con IA. Si un video sí lo hace, hay que poner True.
     meta = {"snippet": {"title": titulo[:100], "description": descripcion[:5000], "categoryId": "22"},
             "status": {"privacyStatus": privacidad, "selfDeclaredMadeForKids": False, "containsSyntheticMedia": False}}
+    if etiquetas:   # etiquetas (tags) del video; YouTube acepta hasta ~500 caracteres en total
+        meta["snippet"]["tags"] = [str(e).strip() for e in etiquetas if str(e).strip()]
     tam = os.path.getsize(video)
 
     def iniciar(datos):
