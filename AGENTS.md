@@ -15,6 +15,8 @@ Pedidos típicos:
   (ver `redes/github.py`); frenar = poner ⛔ al inicio del título del release. `"redes": ["youtube"]` en la marca
   publica solo en esas redes. `"prueba": "auto"` (o `"manual"`) sube a Instagram como Reel de prueba (Trial Reel):
   solo lo ven no seguidores; con "auto" Instagram lo comparte a tus seguidores si le va bien en 72 h.
+  `"youtube": {"titulo": "...", "descripcion": "...", "etiquetas": ["..."]}` en la marca cambia título, descripción
+  y etiquetas solo en YouTube (cada campo es opcional; si falta, usa la primera línea y el texto de siempre).
 - "¿Por qué no salió?" → columna G de su fila, los avisos (issues con etiqueta `resumen`) y la última corrida de
   *Actions → Publicar*.
 

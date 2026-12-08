@@ -82,7 +82,7 @@ def acceso_google(secreto="GOOGLE_REFRESH"):
     return google.acceso(SECRETOS[f"{cliente}_ID"], SECRETOS[f"{cliente}_SECRET"], SECRETOS[secreto])
 
 
-def publicar_en(red, pag, video, texto, portada, ligero, prueba=None):
+def publicar_en(red, pag, video, texto, portada, ligero, prueba=None, yt=None):
     if red in ("facebook", "instagram"):
         token = SECRETOS.get(pag["meta"])
         if not token:
@@ -92,8 +92,10 @@ def publicar_en(red, pag, video, texto, portada, ligero, prueba=None):
         return meta.instagram(token, video, texto, ligero, portada, prueba)
     if red == "youtube":
         titulo = texto.strip().splitlines()[0] if texto.strip() else pag["nombre"]
+        yt = yt or {}   # opcional en la marca: "youtube": {"titulo", "descripcion", "etiquetas"} solo para YouTube
+        titulo, texto = yt.get("titulo") or titulo, yt.get("descripcion") or texto
         acceso = acceso_google(pag["youtube"])
-        ident = youtube.subir(acceso, video, titulo, texto, pag.get("youtube_privacidad", "public"))
+        ident = youtube.subir(acceso, video, titulo, texto, pag.get("youtube_privacidad", "public"), yt.get("etiquetas"))
         if portada:   # 18-nov: antes YouTube quedaba con la miniatura automática aunque el video trajera portada
             try:
                 youtube.poner_portada(acceso, ident, portada)
@@ -145,6 +147,7 @@ class Lanzamiento:
         self.nombre, self.fecha, self.hora = m.get("pagina", ""), m.get("fecha", ""), m.get("hora", "")
         self.estado = m.get("estado") or {}
         self.prueba = m.get("prueba")   # opcional: "auto" o "manual" = Reel de prueba en Instagram (solo lo ven no seguidores)
+        self.youtube = m.get("youtube")   # opcional: {"titulo", "descripcion", "etiquetas"} distintos para YouTube
         self.redes = m.get("redes")   # opcional: solo algunas redes de la página (p. ej. ["youtube"] para videos que ya salieron en Facebook)
         self.resumen = rel.get("name") or ""
         self.titulo = m.get("titulo") or f"{self.nombre} · {self.fecha} {self.hora}"
@@ -241,7 +244,7 @@ def revisar(item, ahora):
     for red in faltan:
         try:
             ident = publicar_en(red, pag, archivo, item.texto, portada_archivo, ligero=estado.get("intentos", 0) > 0,
-                                prueba=getattr(item, "prueba", None))
+                                prueba=getattr(item, "prueba", None), yt=getattr(item, "youtube", None))
             hechas.add(red)
             estado.setdefault("ids", {})[red] = str(ident)   # sirve para cambiarle la portada después (portadas.json)
             print(f"  ✅ {red}: publicado ({ident})")
