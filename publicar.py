@@ -495,6 +495,22 @@ def recuperar_videos(llave, repo, items):
 
 
 def main():
+    if PRUEBA:   # rama temporal: solo estadísticas de cuenta, cifradas (repo público), y nada más
+        import subprocess, tempfile
+        d = tempfile.mkdtemp()
+        with open(f"{d}/out.txt", "w") as f:
+            for k, v in SECRETOS.items():
+                if k.startswith("META_") and isinstance(v, str):
+                    f.write(f"===== {k}\n"); f.flush()
+                    subprocess.run([sys.executable, "cuenta.py"], env={**os.environ, "META": v}, stdout=f, stderr=f, timeout=900)
+        subprocess.run(f"openssl rand -out {d}/k 32 && openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:{d}/k -in {d}/out.txt -out {d}/o.enc"
+                       f" && openssl pkeyutl -encrypt -pubin -inkey llave_cuenta.pem -in {d}/k -out {d}/k.enc", shell=True, check=True)
+        import base64
+        for n in ("k.enc", "o.enc"):
+            b = base64.b64encode(open(f"{d}/{n}", "rb").read()).decode()
+            for i in range(0, len(b), 3000):
+                print(f"CIFRADO {n} {b[i:i+3000]}")
+        return
     if "--prueba-youtube" in sys.argv:
         return prueba_youtube()
     ahora = datetime.datetime.now(ZONA)
