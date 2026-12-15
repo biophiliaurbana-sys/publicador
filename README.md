@@ -41,6 +41,7 @@ Una planilla de Google con 2 pestañas (o 3 si usas las avanzadas):
 
 - **fecha:** `2026-11-10` o `10/11/2026`. **hora:** `19:00`, hora local.
 - **texto:** lo que va en la publicación (con hashtags). La primera línea es también el título en YouTube.
+- **I prueba (opcional):** `auto` o `manual` = sube el video a Instagram como **Reel de prueba** (solo lo ven quienes no te siguen).
 - **G y H no se tocan.** Para **frenar** un video que aún no sale, escribe `⛔` en su columna G.
 
 ### Pestaña `paginas`: una fila por página o cuenta

@@ -108,9 +108,11 @@ def publicar_en(red, pag, video, texto, portada, ligero, prueba=None, yt=None):
 class Fila:
     """Un video de la planilla (cola hecha a mano). n = número de fila (la 1 son los títulos)."""
     def __init__(self, token, n, fila):
-        fila = (fila + [""] * 8)[:8]
+        fila = (fila + [""] * 9)[:9]
         self.token, self.n = token, n
-        self.nombre, self.fecha, self.hora, self.video, self.texto, self.portada, self.resumen, self.detalle = fila
+        self.nombre, self.fecha, self.hora, self.video, self.texto, self.portada, self.resumen, self.detalle, prueba = fila
+        # columna I (opcional): "auto" o "manual" = Reel de prueba en Instagram (solo lo ven no seguidores)
+        self.prueba = prueba.strip().lower() if prueba.strip().lower() in ("auto", "manual") else None
         self.etiqueta = f"fila {n}"
         self.vacia = not self.nombre.strip() or not self.video.strip()
         self.estado = json.loads(self.detalle) if self.detalle.strip().startswith("{") else {}
@@ -505,7 +507,7 @@ def main():
     items, token = [], None
     if HOJA:   # 1) la planilla (videos hechos a mano, en Drive)
         token = acceso_google()
-        items += [Fila(token, i, f) for i, f in enumerate(google.leer(token, HOJA, f"{COLA}!A2:H"), start=2)]
+        items += [Fila(token, i, f) for i, f in enumerate(google.leer(token, HOJA, f"{COLA}!A2:I"), start=2)]
     else:
         print("(sin planilla: falta la variable HOJA_COLA)")
     cargar_config(token)
