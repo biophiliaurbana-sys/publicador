@@ -1,6 +1,8 @@
 """ENCOLAR · sube un video a tu Drive (privado) y lo anota en la planilla de la cola para que salga solo a su hora.
   python encolar.py --pagina mi-gimnasio --video ruta/video.mp4 --hora "2026-10-28 20:00" --texto "Texto…"
   (--texto-archivo texto.txt en vez de --texto; --portada portada.jpg es opcional)
+  Biophilia Urbana va aparte: --pestana cola-biophilia --carpeta 11rD0jvTIdwtO6m8eZVWsrNsIGinh9_0E
+  (y opcional --prueba auto|manual = Reel de prueba en Instagram, --redes "instagram, facebook")
 La hora es la local de la planilla. Lo puede usar una persona, un agente (DeepSeek Harness, Antigravity…) o el repo privado de
 una página desde GitHub Actions. Necesita, como variables o en un archivo .env al lado de este script:
 GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH, HOJA_COLA y CARPETA_VIDEOS (ID de la carpeta de Drive)."""
@@ -27,6 +29,10 @@ def main():
     ap.add_argument("--texto", default="")
     ap.add_argument("--texto-archivo")
     ap.add_argument("--portada")
+    ap.add_argument("--pestana", default="cola", help='pestaña de la cola (ej. "cola-biophilia")')
+    ap.add_argument("--carpeta", help="ID de la carpeta de Drive (si no, la variable CARPETA_VIDEOS)")
+    ap.add_argument("--prueba", choices=["auto", "manual"], help="Reel de prueba en Instagram")
+    ap.add_argument("--redes", default="", help='solo estas redes, ej. "instagram, facebook"')
     ap.add_argument("--salida", help="archivo donde anotar el link del video en Drive (para avisos y frenar.py)")
     a = ap.parse_args()
     cargar_env()
@@ -41,12 +47,13 @@ def main():
     texto = open(a.texto_archivo, encoding="utf-8").read() if a.texto_archivo else a.texto
 
     token = google.acceso(os.environ["GOOGLE_CLIENT_ID"], os.environ["GOOGLE_CLIENT_SECRET"], os.environ["GOOGLE_REFRESH"])
-    carpeta = os.environ.get("CARPETA_VIDEOS", "")
+    carpeta = a.carpeta or os.environ.get("CARPETA_VIDEOS", "")
     base = f"{a.pagina}_{cuando:%Y-%m-%d_%H%M}"
     link = google.subir(token, a.video, carpeta, f"{base}.mp4")
     portada = google.subir(token, a.portada, carpeta, f"{base}_portada.jpg", "image/jpeg") if a.portada else ""
-    google.agregar(token, os.environ["HOJA_COLA"], "cola!A:F",
-                   [[a.pagina, f"{cuando:%Y-%m-%d}", f"{cuando:%H:%M}", link, texto, portada]])
+    google.agregar(token, os.environ["HOJA_COLA"], f"'{a.pestana}'!A:J",
+                   [[a.pagina, f"{cuando:%Y-%m-%d}", f"{cuando:%H:%M}", link, texto, portada, "", "",
+                     a.prueba or "", a.redes]])
     if a.salida:
         open(a.salida, "w", encoding="utf-8").write(link)
     print(f"En la cola: {a.pagina} el {cuando:%d/%m} a las {cuando:%H:%M} (video en tu Drive: {link})")
