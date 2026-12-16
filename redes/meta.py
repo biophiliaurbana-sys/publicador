@@ -142,7 +142,7 @@ def enlace_oculto(token, video):
         time.sleep(10)
         fuente = pedir("GET", f"{API}/{v['id']}?fields=source&access_token={token}").get("source")
         if fuente:
-            print("aviso: Instagram recibe el video por enlace (plan B)")
+            print("aviso: Instagram recibe el video por enlace")
             return fuente
     raise ErrorMeta("Facebook no entregó el enlace del video oculto para Instagram.")
 
@@ -183,6 +183,22 @@ def instagram(token, video, texto, ligero=False, portada=None, prueba=None):
         print(f"Instagram: Reel de prueba ({extra['trial_params']})")
     intentos = 8   # Meta rechaza al azar la subida de videos de más de ~15 s (dic 2026: el mismo video cortado a 15 y 40 s
     # entró y a 30 y 50 s no; probado con diagnostico_ig.txt). Cada intento es como tirar una moneda: se insiste varias veces.
+    if prueba:
+        # Reel de prueba: Meta IGNORA trial_params cuando el video se sube por partes (upload_type=resumable) y lo publica
+        # como Reel normal (pasó 15-dic-2026). Por eso el Reel de prueba va siempre por enlace (video_url): el video se
+        # sube oculto a la página de Facebook y se le pasa a Instagram ese enlace.
+        enlace = enlace_oculto(token, video)
+        for n in range(intentos):
+            try:
+                c = pedir("POST", f"{API}/{ig}/media", {"media_type": "REELS", "video_url": enlace, "caption": texto,
+                                                       "access_token": token, **extra})
+                break
+            except ErrorMeta as e:
+                if n == intentos - 1:
+                    raise
+                print(f"aviso: Instagram rechazó el Reel de prueba ({e}); reintento {n + 2} de {intentos} en 45 s")
+                time.sleep(45)
+        intentos = 0   # el bucle de abajo (subida por partes) no corre
     for n in range(intentos):
         c = pedir("POST", f"{API}/{ig}/media", {"media_type": "REELS", "upload_type": "resumable", "caption": texto,
                                                "access_token": token, **feed, **extra})
