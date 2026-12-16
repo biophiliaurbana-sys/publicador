@@ -191,11 +191,15 @@ def instagram(token, video, texto, ligero=False, portada=None, prueba=None):
         # Reel de prueba: Meta IGNORA trial_params cuando el video se sube por partes (upload_type=resumable) y lo publica
         # como Reel normal (pasó 15-dic-2026). Por eso el Reel de prueba va siempre por enlace (video_url): el video se
         # sube oculto a la página de Facebook y se le pasa a Instagram ese enlace.
+        # Con enlace, el rechazo al azar de Meta (2207076) llega al PROCESAR, no al subir: se reintenta el contenedor
+        # entero (mismo enlace) varias veces dentro de la misma corrida.
         enlace = enlace_oculto(token, video)
+        intentos = 5   # cada intento puede tardar varios minutos procesando; la corrida tiene 45 min
         for n in range(intentos):
             try:
                 c = pedir("POST", f"{API}/{ig}/media", {"media_type": "REELS", "video_url": enlace, "caption": texto,
                                                        "access_token": token, **extra})
+                esperar_proceso(token, c["id"])
                 break
             except ErrorMeta as e:
                 if n == intentos - 1:
@@ -219,19 +223,23 @@ def instagram(token, video, texto, ligero=False, portada=None, prueba=None):
                 break
             print(f"reintento {n + 2} de {intentos} en 45 s")
             time.sleep(45)
-    for _ in range(60):   # Instagram procesa el video (hasta ~10 min)
-        s = pedir("GET", f"{API}/{c['id']}?fields=status_code,status&access_token={token}")
-        if s.get("status_code") == "FINISHED":
-            break
-        if s.get("status_code") == "ERROR":
-            raise ErrorMeta(f"Instagram no pudo procesar el video: {s.get('status')}")
-        time.sleep(10)
-    else:
-        raise ErrorMeta("Instagram tardó demasiado en procesar el video.")
+    if not prueba:   # (el Reel de prueba ya esperó su proceso arriba)
+        esperar_proceso(token, c["id"])
     ident = pedir("POST", f"{API}/{ig}/media_publish", {"creation_id": c["id"], "access_token": token})["id"]
     if prueba:
         revisar_prueba(token, ident)
     return ident
+
+
+def esperar_proceso(token, contenedor):
+    for _ in range(60):   # Instagram procesa el video (hasta ~10 min)
+        s = pedir("GET", f"{API}/{contenedor}?fields=status_code,status&access_token={token}")
+        if s.get("status_code") == "FINISHED":
+            return
+        if s.get("status_code") == "ERROR":
+            raise ErrorMeta(f"Instagram no pudo procesar el video: {s.get('status')}")
+        time.sleep(10)
+    raise ErrorMeta("Instagram tardó demasiado en procesar el video.")
 
 
 def revisar_prueba(token, ident):
