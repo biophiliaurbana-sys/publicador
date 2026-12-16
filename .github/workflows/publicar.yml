@@ -19,6 +19,7 @@ on:
 permissions:
   contents: read
   issues: write     # avisos cuando algo no sale
+  id-token: write   # entrar a Google Cloud SIN llave (casillero de los Reels de prueba de Instagram)
 
 concurrency:
   group: publicar
@@ -36,9 +37,19 @@ jobs:
       - name: ffmpeg (solo para la prueba de YouTube)
         if: ${{ inputs.prueba_youtube }}
         run: which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
+      - name: Entrar al casillero de Google Cloud (sin llave)
+        # Opcional: solo si existen las variables del repo CASILLERO, CASILLERO_PROVEEDOR y CASILLERO_CUENTA (ver AGENTS.md).
+        if: ${{ vars.CASILLERO != '' }}
+        continue-on-error: true   # si falla, se publica igual todo lo demás; solo los Reels de prueba esperan
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.CASILLERO_PROVEEDOR }}
+          service_account: ${{ vars.CASILLERO_CUENTA }}
       - name: Publicar lo que toca
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SECRETOS: ${{ toJSON(secrets) }}   # cada página dice en paginas/*.json qué secreto usa
           HOJA_COLA: ${{ vars.HOJA_COLA }}
+          CASILLERO: ${{ vars.CASILLERO }}
+          CASILLERO_CUENTA: ${{ vars.CASILLERO_CUENTA }}
         run: python publicar.py ${{ inputs.prueba_youtube && '--prueba-youtube' || (inputs.solo_probar && '--prueba' || '') }}
