@@ -57,3 +57,10 @@ Al publicar, el publicador borra el video adjunto del release (para no llenar Gi
 (ej. un video "top" que junta los más vistos), agrega en su repo un `recuperar.json` con `[{"release": "<etiqueta>"}, …]`.
 En la siguiente vuelta el publicador baja cada video desde Facebook (con la llave de la página) y lo adjunta de nuevo a su
 release como `video.mp4`. Marca cada entrada con `"hecho": true` y el resultado.
+
+## Reels de prueba de Instagram (casillero de Google Cloud)
+Instagram solo deja el Reel como "de prueba" si recibe el video **por enlace** (`video_url`). Si se sube por partes, lo publica como Reel normal. Además, Meta rechaza los enlaces de sus propios servidores (fbcdn). Por eso el Reel de prueba (columna I = auto/manual) pasa por un **casillero**: un bucket privado de Google Cloud Storage (`redes/casillero.py`).
+- GitHub entra sin llave, con Workload Identity Federation: paso "Entrar al casillero" de `publicar.yml`, con permiso `id-token: write`.
+- Variables del repo (no son secretas): `CASILLERO` (nombre del bucket), `CASILLERO_PROVEEDOR` (`projects/<número>/locations/global/workloadIdentityPools/<pool>/providers/<proveedor>`) y `CASILLERO_CUENTA` (correo de la cuenta de servicio, con `roles/storage.objectAdmin` en el bucket, Token Creator sobre sí misma y `workloadIdentityUser` para este repo).
+- El enlace dura 1 hora. Después de usarlo se borra el archivo, y el bucket borra solo todo lo que tenga más de 1 día.
+- Si las variables no están, los Reels normales salen igual y solo el de prueba queda reintentando.

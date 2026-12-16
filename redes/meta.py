@@ -2,6 +2,8 @@
 Se sube el archivo directo a Meta (subida "resumable"): el video no tiene que estar en una URL pública."""
 import json, os, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
+from redes import casillero
+
 API = "https://graph.facebook.com/v26.0"
 
 
@@ -189,23 +191,27 @@ def instagram(token, video, texto, ligero=False, portada=None, prueba=None):
     # entró y a 30 y 50 s no; probado con diagnostico_ig.txt). Cada intento es como tirar una moneda: se insiste varias veces.
     if prueba:
         # Reel de prueba: Meta IGNORA trial_params cuando el video se sube por partes (upload_type=resumable) y lo publica
-        # como Reel normal (pasó 15-dic-2026). Por eso el Reel de prueba va siempre por enlace (video_url): el video se
-        # sube oculto a la página de Facebook y se le pasa a Instagram ese enlace.
+        # como Reel normal (pasó 15-dic-2026). Por eso el Reel de prueba va siempre por enlace (video_url), y ese enlace
+        # sale del casillero de Google Cloud (redes/casillero.py): Meta rechaza sus propios enlaces fbcdn (16-dic: el
+        # video oculto de Facebook falló 14 de 14).
         # Con enlace, el rechazo al azar de Meta (2207076) llega al PROCESAR, no al subir: se reintenta el contenedor
         # entero (mismo enlace) varias veces dentro de la misma corrida.
-        enlace = enlace_oculto(token, video)
-        intentos = 5   # cada intento puede tardar varios minutos procesando; la corrida tiene 45 min
-        for n in range(intentos):
-            try:
-                c = pedir("POST", f"{API}/{ig}/media", {"media_type": "REELS", "video_url": enlace, "caption": texto,
-                                                       "access_token": token, **extra})
-                esperar_proceso(token, c["id"])
-                break
-            except ErrorMeta as e:
-                if n == intentos - 1:
-                    raise
-                print(f"aviso: Instagram rechazó el Reel de prueba ({e}); reintento {n + 2} de {intentos} en 45 s")
-                time.sleep(45)
+        enlace, ruta = casillero.subir(video)   # NO enlace_oculto: Meta rechaza sus propios enlaces fbcdn
+        try:
+            intentos = 5   # cada intento puede tardar varios minutos procesando; la corrida tiene 45 min
+            for n in range(intentos):
+                try:
+                    c = pedir("POST", f"{API}/{ig}/media", {"media_type": "REELS", "video_url": enlace, "caption": texto,
+                                                           "access_token": token, **extra})
+                    esperar_proceso(token, c["id"])
+                    break
+                except ErrorMeta as e:
+                    if n == intentos - 1:
+                        raise
+                    print(f"aviso: Instagram rechazó el Reel de prueba ({e}); reintento {n + 2} de {intentos} en 45 s")
+                    time.sleep(45)
+        finally:   # Instagram ya lo bajó (o se rindió): el video sale del casillero
+            casillero.borrar(ruta)
         intentos = 0   # el bucle de abajo (subida por partes) no corre
     for n in range(intentos):
         c = pedir("POST", f"{API}/{ig}/media", {"media_type": "REELS", "upload_type": "resumable", "caption": texto,
