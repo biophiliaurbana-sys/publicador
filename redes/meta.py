@@ -218,7 +218,7 @@ def instagram(token, video, texto, ligero=False, portada=None, prueba=None):
             time.sleep(45)
     if intentos:   # (por el casillero ya se esperó el proceso)
         esperar_proceso(token, c["id"])
-    ident = publicar_contenedor(token, ig, c["id"])
+    ident = publicar_contenedor(token, ig, c["id"], texto)
     if prueba:
         revisar_prueba(token, ident)
     return ident
@@ -254,17 +254,41 @@ def por_casillero(token, ig, video, texto, extra, intentos):
         casillero.borrar(ruta)
 
 
-def publicar_contenedor(token, ig, contenedor):
-    """media_publish. Meta a veces responde 500 "unexpected error" (is_transient) con el video ya procesado (16-dic):
-    se reintenta el MISMO contenedor (un contenedor no se puede publicar dos veces, así que no duplica)."""
+def publicar_contenedor(token, ig, contenedor, texto=""):
+    """media_publish. Ojo (16-dic): Meta respondió 500 "unexpected error" PERO el Reel sí quedó publicado; la corrida
+    siguiente creó otro contenedor y salió REPETIDO. Por eso, ante cualquier error, primero se pregunta si el contenedor
+    ya quedó PUBLISHED y, si es así, se busca el id del Reel en vez de volver a publicar."""
     for n in range(3):
         try:
             return pedir("POST", f"{API}/{ig}/media_publish", {"creation_id": contenedor, "access_token": token})["id"]
         except ErrorMeta as e:
+            time.sleep(20)
+            ya = ya_publicado(token, ig, contenedor, texto)
+            if ya:
+                print(f"aviso: Meta respondió error al publicar, pero el Reel SÍ quedó publicado ({ya}); no se repite")
+                return ya
             if n == 2 or "is_transient\":true" not in str(e).replace(" ", ""):
                 raise
             print(f"aviso: Meta falló al publicar ({' '.join(str(e).split())[:150]}); reintento en 30 s")
             time.sleep(30)
+
+
+def ya_publicado(token, ig, contenedor, texto):
+    """Devuelve el id del Reel si el contenedor ya quedó publicado (status_code PUBLISHED), si no None."""
+    try:
+        s = pedir("GET", f"{API}/{contenedor}?fields=status_code&access_token={token}")
+    except ErrorMeta:
+        return None
+    if s.get("status_code") != "PUBLISHED":
+        return None
+    try:
+        ultimos = pedir("GET", f"{API}/{ig}/media?fields=id,caption&limit=10&access_token={token}").get("data") or []
+    except ErrorMeta:
+        ultimos = []
+    for m in ultimos:
+        if (m.get("caption") or "").strip()[:60] == (texto or "").strip()[:60]:
+            return m["id"]
+    return f"publicado (contenedor {contenedor})"
 
 
 def revisar_prueba(token, ident):
