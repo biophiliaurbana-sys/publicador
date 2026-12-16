@@ -259,6 +259,14 @@ def revisar(item, ahora):
             hechas.add(red)
             estado.setdefault("ids", {})[red] = str(ident)   # sirve para cambiarle la portada después (portadas.json)
             print(f"  ✅ {red}: publicado ({ident})")
+        except meta.NoQuedoDePrueba as ex:   # no se reintenta: volvería a salir como Reel normal
+            estado["error"] = f"{red}: {ex}"
+            estado["vencido"] = True
+            print(f"  ⛔ {estado['error']}")
+            avisar(f"⛔ {pag['nombre']}: el Reel de prueba salió como Reel normal", f"{item.etiqueta}: {ex}")
+            estado["hechas"] = sorted(hechas)
+            guardar(f"⛔ no quedó como Reel de prueba ({ex})"[:200])
+            return
         except Exception as ex:
             estado["error"] = f"{red}: {' '.join(str(ex).split())[:300]}"
             print(f"  ⏳ {estado['error']}")
