@@ -189,30 +189,21 @@ def instagram(token, video, texto, ligero=False, portada=None, prueba=None):
         print(f"Instagram: Reel de prueba ({extra['trial_params']})")
     intentos = 8   # Meta rechaza al azar la subida de videos de más de ~15 s (dic 2026: el mismo video cortado a 15 y 40 s
     # entró y a 30 y 50 s no; probado con diagnostico_ig.txt). Cada intento es como tirar una moneda: se insiste varias veces.
-    if prueba:
-        # Reel de prueba: Meta IGNORA trial_params cuando el video se sube por partes (upload_type=resumable) y lo publica
-        # como Reel normal (pasó 15-dic-2026). Por eso el Reel de prueba va siempre por enlace (video_url), y ese enlace
-        # sale del casillero de Google Cloud (redes/casillero.py): Meta rechaza sus propios enlaces fbcdn (16-dic: el
-        # video oculto de Facebook falló 14 de 14).
-        # Con enlace, el rechazo al azar de Meta (2207076) llega al PROCESAR, no al subir: se reintenta el contenedor
-        # entero (mismo enlace) varias veces dentro de la misma corrida.
-        enlace, ruta = casillero.subir(video)   # NO enlace_oculto: Meta rechaza sus propios enlaces fbcdn
+    c = None
+    if prueba or casillero.disponible():
+        # TODO Instagram va por enlace (video_url) desde el casillero de Google Cloud (redes/casillero.py): el bucket
+        # privado da un enlace que vence en 1 hora y el video se borra apenas Instagram lo baja.
+        # - Reel de prueba: Meta IGNORA trial_params si el video se sube por partes (pasó 15-dic-2026), así que el
+        #   Reel de prueba va SIEMPRE por enlace. Meta rechaza sus propios enlaces fbcdn (16-dic: 14 de 14).
+        # - Reel normal: si el casillero falla, se usa el método de antes (subida por partes) como respaldo.
+        # Con enlace, el rechazo al azar de Meta (2207076) llega al PROCESAR: se reintenta el contenedor entero.
         try:
-            intentos = 5   # cada intento puede tardar varios minutos procesando; la corrida tiene 45 min
-            for n in range(intentos):
-                try:
-                    c = pedir("POST", f"{API}/{ig}/media", {"media_type": "REELS", "video_url": enlace, "caption": texto,
-                                                           "access_token": token, **extra})
-                    esperar_proceso(token, c["id"])
-                    break
-                except ErrorMeta as e:
-                    if n == intentos - 1:
-                        raise
-                    print(f"aviso: Instagram rechazó el Reel de prueba ({e}); reintento {n + 2} de {intentos} en 45 s")
-                    time.sleep(45)
-        finally:   # Instagram ya lo bajó (o se rindió): el video sale del casillero
-            casillero.borrar(ruta)
-        intentos = 0   # el bucle de abajo (subida por partes) no corre
+            c = por_casillero(token, ig, video, texto, {**feed, **extra}, 5 if prueba else 3)
+            intentos = 0   # el bucle de abajo (subida por partes) no corre
+        except (casillero.SinCasillero, ErrorMeta) as e:
+            if prueba:
+                raise
+            print(f"aviso: el casillero no resultó ({' '.join(str(e).split())[:200]}); va la subida por partes de antes")
     for n in range(intentos):
         c = pedir("POST", f"{API}/{ig}/media", {"media_type": "REELS", "upload_type": "resumable", "caption": texto,
                                                "access_token": token, **feed, **extra})
@@ -221,17 +212,13 @@ def instagram(token, video, texto, ligero=False, portada=None, prueba=None):
             break
         except ErrorMeta as e:
             print(f"aviso: Instagram rechazó la subida ({e})")
-            if n == intentos - 1:
-                # plan B: el video se sube oculto a la página de Facebook y se le pasa a Instagram ese enlace
-                c = pedir("POST", f"{API}/{ig}/media", {"media_type": "REELS", "video_url": enlace_oculto(token, video),
-                                                       "caption": texto, "access_token": token,
-                                                       **feed, **extra})
-                break
+            if n == intentos - 1:   # (el plan B del video oculto de Facebook se sacó: Meta rechaza enlaces fbcdn)
+                raise
             print(f"reintento {n + 2} de {intentos} en 45 s")
             time.sleep(45)
-    if not prueba:   # (el Reel de prueba ya esperó su proceso arriba)
+    if intentos:   # (por el casillero ya se esperó el proceso)
         esperar_proceso(token, c["id"])
-    ident = pedir("POST", f"{API}/{ig}/media_publish", {"creation_id": c["id"], "access_token": token})["id"]
+    ident = publicar_contenedor(token, ig, c["id"])
     if prueba:
         revisar_prueba(token, ident)
     return ident
@@ -246,6 +233,38 @@ def esperar_proceso(token, contenedor):
             raise ErrorMeta(f"Instagram no pudo procesar el video: {s.get('status')}")
         time.sleep(10)
     raise ErrorMeta("Instagram tardó demasiado en procesar el video.")
+
+
+def por_casillero(token, ig, video, texto, extra, intentos):
+    """Sube el video al casillero y crea el contenedor de Instagram con ese enlace; espera que Instagram lo procese."""
+    enlace, ruta = casillero.subir(video)
+    try:
+        for n in range(intentos):   # cada intento puede tardar varios minutos procesando; la corrida tiene 45 min
+            try:
+                c = pedir("POST", f"{API}/{ig}/media", {"media_type": "REELS", "video_url": enlace, "caption": texto,
+                                                       "access_token": token, **extra})
+                esperar_proceso(token, c["id"])
+                return c
+            except ErrorMeta as e:
+                if n == intentos - 1:
+                    raise
+                print(f"aviso: Instagram rechazó el video del casillero ({e}); reintento {n + 2} de {intentos} en 45 s")
+                time.sleep(45)
+    finally:   # Instagram ya lo bajó (o se rindió): el video sale del casillero
+        casillero.borrar(ruta)
+
+
+def publicar_contenedor(token, ig, contenedor):
+    """media_publish. Meta a veces responde 500 "unexpected error" (is_transient) con el video ya procesado (16-dic):
+    se reintenta el MISMO contenedor (un contenedor no se puede publicar dos veces, así que no duplica)."""
+    for n in range(3):
+        try:
+            return pedir("POST", f"{API}/{ig}/media_publish", {"creation_id": contenedor, "access_token": token})["id"]
+        except ErrorMeta as e:
+            if n == 2 or "is_transient\":true" not in str(e).replace(" ", ""):
+                raise
+            print(f"aviso: Meta falló al publicar ({' '.join(str(e).split())[:150]}); reintento en 30 s")
+            time.sleep(30)
 
 
 def revisar_prueba(token, ident):

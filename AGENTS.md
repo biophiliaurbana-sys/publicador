@@ -58,7 +58,10 @@ Al publicar, el publicador borra el video adjunto del release (para no llenar Gi
 En la siguiente vuelta el publicador baja cada video desde Facebook (con la llave de la página) y lo adjunta de nuevo a su
 release como `video.mp4`. Marca cada entrada con `"hecho": true` y el resultado.
 
-## Reels de prueba de Instagram (casillero de Google Cloud)
+## Instagram por el casillero de Google Cloud (todas las páginas)
+Desde el 16-dic-2026 TODO video de Instagram (todas las páginas, Reel normal o de prueba) va por el casillero: video → bucket privado → enlace de 1 hora → Instagram lo baja (`video_url`) → se borra. Si el casillero falla en un Reel normal, se usa la subida por partes de antes como respaldo. Si Meta responde 500 "is_transient" al publicar, se reintenta el mismo contenedor (no duplica).
+
+### Reels de prueba
 Instagram solo deja el Reel como "de prueba" si recibe el video **por enlace** (`video_url`). Si se sube por partes, lo publica como Reel normal. Además, Meta rechaza los enlaces de sus propios servidores (fbcdn). Por eso el Reel de prueba (columna I = auto/manual) pasa por un **casillero**: un bucket privado de Google Cloud Storage (`redes/casillero.py`).
 - GitHub entra sin llave, con Workload Identity Federation: paso "Entrar al casillero" de `publicar.yml`, con permiso `id-token: write`.
 - Variables del repo (no son secretas): `CASILLERO` (nombre del bucket), `CASILLERO_PROVEEDOR` (`projects/<número>/locations/global/workloadIdentityPools/<pool>/providers/<proveedor>`) y `CASILLERO_CUENTA` (correo de la cuenta de servicio, con `roles/storage.objectAdmin` en el bucket, Token Creator sobre sí misma y `workloadIdentityUser` para este repo).
