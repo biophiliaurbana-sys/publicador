@@ -5,6 +5,10 @@ import json, os, shutil, subprocess, sys, time, urllib.error, urllib.parse, urll
 API = "https://graph.facebook.com/v26.0"
 
 
+class NoQuedoDePrueba(Exception):
+    """Instagram publicó como Reel NORMAL algo que se pidió como Reel de prueba; el publicador ya lo borró. No reintentar."""
+
+
 class ErrorMeta(Exception):
     pass
 
@@ -224,7 +228,30 @@ def instagram(token, video, texto, ligero=False, portada=None, prueba=None):
         time.sleep(10)
     else:
         raise ErrorMeta("Instagram tardó demasiado en procesar el video.")
-    return pedir("POST", f"{API}/{ig}/media_publish", {"creation_id": c["id"], "access_token": token})["id"]
+    ident = pedir("POST", f"{API}/{ig}/media_publish", {"creation_id": c["id"], "access_token": token})["id"]
+    if prueba:
+        revisar_prueba(token, ident)
+    return ident
+
+
+def revisar_prueba(token, ident):
+    """Un Reel de prueba NO se comparte con los seguidores (is_shared_to_feed = false). Si Instagram lo dejó como Reel
+    normal (true), se borra al tiro para que no lo vean los seguidores y se avisa con NoQuedoDePrueba."""
+    time.sleep(5)
+    try:
+        en_feed = pedir("GET", f"{API}/{ident}?fields=is_shared_to_feed,media_product_type&access_token={token}")
+    except ErrorMeta as e:
+        print(f"aviso: no pude revisar si quedó como Reel de prueba ({e})")
+        return
+    print(f"Instagram: revisión del Reel de prueba → {json.dumps(en_feed)}")
+    if en_feed.get("is_shared_to_feed") is not True:
+        return
+    try:
+        pedir("DELETE", f"{API}/{ident}?access_token={token}")
+        borrado = "y lo borré al tiro"
+    except ErrorMeta as e:
+        borrado = f"y NO lo pude borrar ({' '.join(str(e).split())[:150]}): bórralo a mano en la app"
+    raise NoQuedoDePrueba(f"Instagram lo publicó como Reel normal (no de prueba) {borrado}. id {ident}")
 
 
 def diagnostico_instagram(token, video):
