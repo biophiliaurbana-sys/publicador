@@ -4,7 +4,8 @@
 
 La cola es una planilla de Google tuya (variable HOJA_COLA), pestaña "cola", una fila por video:
   A página · B fecha · C hora · D video (link de Drive) · E texto · F portada (link, opcional)
-  G estado y H detalle → los escribe el sistema; no los toques.
+  G estado y H detalle → los escribe el sistema; no los toques. I prueba (auto/manual) y J redes, opcionales.
+  Además de "cola" se lee "cola-biophilia" (misma forma), para que Biophilia tenga su cola aparte (ver COLAS).
 Las páginas se configuran en la pestaña "paginas" de esa misma planilla (ver config.py). Los videos quedan
 privados en tu Drive: nadie más los ve. Además revisa los *releases* de los repos privados de las páginas que
 arman su contenido solas (columna "repo" de la pestaña paginas, secreto LLAVE_REPOS; ver redes/github.py).
@@ -27,6 +28,9 @@ SECRETOS = {k: v.strip() if isinstance(v, str) else v for k, v in json.loads(os.
 HOJA = os.environ.get("HOJA_COLA", "").strip()
 PRUEBA = "--prueba" in sys.argv
 COLA = "cola"
+# Pestañas de cola: "cola" (videojuegos y el resto) y una por página que la quiera aparte (mismas columnas A-I + J redes).
+# Una pestaña que no existe se salta sin error.
+COLAS = ["cola", "cola-biophilia"]
 PAGINAS, REPOS, OTROS = {}, [], []   # se llenan en main() con config.cargar()
 
 
@@ -107,20 +111,22 @@ def publicar_en(red, pag, video, texto, portada, ligero, prueba=None, yt=None):
 
 class Fila:
     """Un video de la planilla (cola hecha a mano). n = número de fila (la 1 son los títulos)."""
-    def __init__(self, token, n, fila):
-        fila = (fila + [""] * 9)[:9]
-        self.token, self.n = token, n
-        self.nombre, self.fecha, self.hora, self.video, self.texto, self.portada, self.resumen, self.detalle, prueba = fila
+    def __init__(self, token, n, fila, pestana=COLA):
+        fila = (fila + [""] * 10)[:10]
+        self.token, self.n, self.pestana = token, n, pestana
+        self.nombre, self.fecha, self.hora, self.video, self.texto, self.portada, self.resumen, self.detalle, prueba, redes = fila
         # columna I (opcional): "auto" o "manual" = Reel de prueba en Instagram (solo lo ven no seguidores)
         self.prueba = prueba.strip().lower() if prueba.strip().lower() in ("auto", "manual") else None
-        self.etiqueta = f"fila {n}"
+        # columna J (opcional): solo algunas redes de la página, separadas por coma (ej. "instagram")
+        self.redes = [r.strip().lower() for r in redes.split(",") if r.strip()] or None
+        self.etiqueta = f"fila {n}" if pestana == COLA else f"{pestana} fila {n}"
         self.vacia = not self.nombre.strip() or not self.video.strip()
         self.estado = json.loads(self.detalle) if self.detalle.strip().startswith("{") else {}
 
     def guardar(self, resumen):
         nuevo = json.dumps(self.estado, ensure_ascii=False)
         if (resumen, nuevo) != (self.resumen, self.detalle or "{}"):   # solo si cambió algo
-            google.escribir(self.token, HOJA, f"{COLA}!G{self.n}:H{self.n}", [[resumen, nuevo]])
+            google.escribir(self.token, HOJA, f"'{self.pestana}'!G{self.n}:H{self.n}", [[resumen, nuevo]])
             self.resumen, self.detalle = resumen, nuevo
 
     def bajar(self, carpeta):
@@ -209,7 +215,10 @@ def revisar(item, ahora):
 
     pag = pagina(item.nombre)
     if pag and getattr(item, "redes", None):
-        pag = {**pag, "redes": [x for x in pag["redes"] if x in item.redes]}
+        if isinstance(item, Fila):   # columna J manda: puede pedir una red que la página no tiene encendida (ej. instagram)
+            pag = {**pag, "redes": [x for x in item.redes if x in ("facebook", "instagram", "youtube")]}
+        else:
+            pag = {**pag, "redes": [x for x in pag["redes"] if x in item.redes]}
     try:
         momento = cuando(item.fecha, item.hora)
     except ValueError as e:
@@ -507,7 +516,15 @@ def main():
     items, token = [], None
     if HOJA:   # 1) la planilla (videos hechos a mano, en Drive)
         token = acceso_google()
-        items += [Fila(token, i, f) for i, f in enumerate(google.leer(token, HOJA, f"{COLA}!A2:I"), start=2)]
+        for pestana in COLAS:
+            try:
+                filas = google.leer(token, HOJA, f"'{pestana}'!A2:J")
+            except Exception as ex:
+                if pestana == COLA:
+                    raise
+                print(f"(no pude leer la pestaña {pestana}: {' '.join(str(ex).split())[:120]})")
+                continue
+            items += [Fila(token, i, f, pestana) for i, f in enumerate(filas, start=2)]
     else:
         print("(sin planilla: falta la variable HOJA_COLA)")
     cargar_config(token)
