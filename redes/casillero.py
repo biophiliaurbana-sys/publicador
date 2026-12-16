@@ -31,8 +31,14 @@ def subir(video):
         raise SinCasillero("El casillero de Google Cloud no está configurado o no se pudo entrar (variables CASILLERO*).")
     ruta = f"gs://{os.environ['CASILLERO']}/{int(time.time())}-{os.path.basename(video)}"
     _gcloud("storage", "cp", video, ruta, "--quiet")
-    salida = _gcloud("storage", "sign-url", ruta, "--duration=1h", "--http-verb=GET", "--format=value(signed_url)",
-                     f"--impersonate-service-account={os.environ.get('CASILLERO_CUENTA', '')}")
+    try:
+        # --region: la cuenta solo maneja archivos (no puede leer los datos del bucket para adivinar la región)
+        salida = _gcloud("storage", "sign-url", ruta, "--duration=1h", "--http-verb=GET", "--format=value(signed_url)",
+                         f"--region={os.environ.get('CASILLERO_REGION') or 'us-central1'}",
+                         f"--impersonate-service-account={os.environ.get('CASILLERO_CUENTA', '')}")
+    except SinCasillero:
+        borrar(ruta)
+        raise
     enlace = salida.strip().splitlines()[-1].strip()
     if not enlace.startswith("https://"):
         raise SinCasillero(f"gcloud no devolvió un enlace firmado ({salida[:200]})")
