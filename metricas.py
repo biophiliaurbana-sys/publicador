@@ -104,7 +104,7 @@ def mostrar(paginas, secretos, acceso_google, items):
         if not pag:
             continue
         token = secretos.get(pag.get("meta", ""))
-        if token and {"facebook", "instagram"} & set(pag["redes"]):
+        if token:   # solo lee: aunque la página publique FB/IG por otra vía (Biophilia: cola-biophilia), igual mide
             try:
                 meta(pag["nombre"], token)
             except Exception as ex:
