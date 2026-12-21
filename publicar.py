@@ -22,6 +22,13 @@ import config, metricas, resumen
 
 ZONA = ZoneInfo(os.environ.get("ZONA_HORARIA") or "America/Santiago")   # la hora de la planilla es de esta zona
 VENCE_HORAS = 24
+# YouTube por adelantado: lo que sale en las próximas YT_ANTES_HORAS se sube antes, privado y con la hora de
+# publicación puesta (YouTube lo publica solo). Así no depende de que la llave siga viva a esa hora y el video ya no
+# queda solo en Drive/GitHub. Máximo YT_ANTES_POR_VUELTA en la primera corrida de cada hora, para no gastar de golpe el cupo diario de subidas.
+# YT_ANTES_HORAS=0 lo apaga.
+YT_ANTES_HORAS = float(os.environ.get("YT_ANTES_HORAS") or 72)
+YT_ANTES_POR_VUELTA = int(os.environ.get("YT_ANTES_POR_VUELTA") or 1)
+_yt_antes = {"hechos": 0}
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
 TOKEN_GH = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN", "")
 SECRETOS = {k: v.strip() if isinstance(v, str) else v for k, v in json.loads(os.environ.get("SECRETOS") or "{}").items()}  # sin espacios pegados por error
@@ -86,7 +93,7 @@ def acceso_google(secreto="GOOGLE_REFRESH"):
     return google.acceso(SECRETOS[f"{cliente}_ID"], SECRETOS[f"{cliente}_SECRET"], SECRETOS[secreto])
 
 
-def publicar_en(red, pag, video, texto, portada, ligero, prueba=None, yt=None):
+def publicar_en(red, pag, video, texto, portada, ligero, prueba=None, yt=None, publicar_el=None):
     if red in ("facebook", "instagram"):
         token = SECRETOS.get(pag["meta"])
         if not token:
@@ -99,7 +106,8 @@ def publicar_en(red, pag, video, texto, portada, ligero, prueba=None, yt=None):
         yt = yt or {}   # opcional en la marca: "youtube": {"titulo", "descripcion", "etiquetas"} solo para YouTube
         titulo, texto = yt.get("titulo") or titulo, yt.get("descripcion") or texto
         acceso = acceso_google(pag["youtube"])
-        ident = youtube.subir(acceso, video, titulo, texto, pag.get("youtube_privacidad", "public"), yt.get("etiquetas"))
+        ident = youtube.subir(acceso, video, titulo, texto, pag.get("youtube_privacidad", "public"), yt.get("etiquetas"),
+                              publicar_el=publicar_el)
         if portada:   # 18-nov: antes YouTube quedaba con la miniatura automática aunque el video trajera portada
             try:
                 youtube.poner_portada(acceso, ident, portada)
@@ -209,6 +217,7 @@ def revisar(item, ahora):
         return
     if item.resumen.strip().startswith("⛔"):   # frenado (a mano o con "frenar" en el aviso): no se publica
         print(f"· {item.etiqueta}: frenado, no se publica")
+        sacar_de_youtube(item)
         return
     estado = item.estado
     guardar = (lambda resumen: None) if PRUEBA else item.guardar
@@ -237,7 +246,21 @@ def revisar(item, ahora):
     faltan = [r for r in pag["redes"] if r not in hechas]
     print(f"· {item.etiqueta}: {item.nombre} {momento:%d/%m %H:%M} · falta: {', '.join(faltan)}")
     if ahora < momento:
-        guardar(f"🕒 en cola para el {momento:%d/%m} a las {momento:%H:%M}")
+        if "youtube" in faltan and not PRUEBA and pag.get("youtube") and YT_ANTES_HORAS > 0 \
+                and momento - ahora <= datetime.timedelta(hours=YT_ANTES_HORAS) \
+                and momento - ahora > datetime.timedelta(minutes=20) and _yt_antes["hechos"] < YT_ANTES_POR_VUELTA and ahora.minute < 15:   # 1 vuelta por hora
+            youtube_antes(item, pag, momento, guardar)
+            hechas = set(estado.get("hechas", []))
+            if set(pag["redes"]) <= hechas:   # solo iba a YouTube: ya quedó listo allá
+                estado["listo"] = True
+                guardar(f"✅ subido a YouTube, sale solo el {momento:%d/%m} a las {momento:%H:%M}")
+                try:
+                    item.limpiar()
+                except Exception as ex:
+                    print(f"  (no se pudo borrar el video ya subido: {' '.join(str(ex).split())[:150]})")
+                return
+        extra = " (YouTube ya programado)" if estado.get("yt_programado") else ""
+        guardar(f"🕒 en cola para el {momento:%d/%m} a las {momento:%H:%M}{extra}")
         return
     if ahora > momento + datetime.timedelta(hours=VENCE_HORAS):
         estado["vencido"] = True
@@ -286,6 +309,43 @@ def revisar(item, ahora):
                    f"Lo sigo intentando solo cada hora; no tienes que hacer nada.\n\nError: `{estado.get('error')}`")
         guardar(f"⏳ reintento cada hora ({estado.get('error', '')[:80]})"
                 + (f" · ya salió en {', '.join(sorted(hechas))}" if hechas else ""))
+
+
+def youtube_antes(item, pag, momento, guardar):
+    """Sube a YouTube antes de la hora, privado y programado para esa hora. Si falla, se reintenta en la vuelta
+    siguiente (sin contar como intento fallido); a la hora de verdad se sube como siempre."""
+    _yt_antes["hechos"] += 1
+    estado = item.estado
+    carpeta = os.path.join(AQUI, "bajados", re.sub(r"[^\w.-]", "_", item.etiqueta))
+    os.makedirs(carpeta, exist_ok=True)
+    try:
+        archivo, portada = item.bajar(carpeta)
+        ident = publicar_en("youtube", pag, archivo, item.texto, portada, ligero=False,
+                            yt=getattr(item, "youtube", None), publicar_el=momento)
+    except Exception as ex:
+        print(f"  (youtube por adelantado no resultó, se reintenta: {' '.join(str(ex).split())[:200]})")
+        return
+    estado["hechas"] = sorted(set(estado.get("hechas", [])) | {"youtube"})
+    estado.setdefault("ids", {})["youtube"] = str(ident)
+    estado["yt_programado"] = f"{momento:%Y-%m-%d %H:%M}"
+    print(f"  ✅ youtube: subido por adelantado ({ident}), sale solo el {momento:%d/%m %H:%M}")
+    guardar(f"🕒 en cola para el {momento:%d/%m} a las {momento:%H:%M} (YouTube ya programado)")
+
+
+def sacar_de_youtube(item):
+    """Un video frenado que ya estaba programado en YouTube: se deja privado allá para que no salga."""
+    estado = item.estado
+    vid = (estado.get("ids") or {}).get("youtube")
+    if PRUEBA or not estado.get("yt_programado") or estado.get("yt_frenado") or not vid:
+        return
+    pag = pagina(item.nombre)
+    try:
+        youtube.dejar_privado(acceso_google(pag["youtube"]), vid)
+        estado["yt_frenado"] = True
+        print(f"  ⛔ youtube: {vid} quedó privado (no se publicará)")
+        item.guardar("⛔ frenado (en YouTube quedó privado)")
+    except Exception as ex:
+        print(f"  (no pude dejar privado el video de YouTube {vid}: {' '.join(str(ex).split())[:150]})")
 
 
 def probar_claves():

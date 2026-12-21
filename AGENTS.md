@@ -15,6 +15,9 @@ Pedidos típicos:
   (ver `redes/github.py`); frenar = poner ⛔ al inicio del título del release. `"redes": ["youtube"]` en la marca
   publica solo en esas redes. `"prueba": "auto"` (o `"manual"`) sube a Instagram como Reel de prueba (Trial Reel):
   solo lo ven no seguidores; con "auto" Instagram lo comparte a tus seguidores si le va bien en 72 h.
+- **YouTube por adelantado**: todo lo que sale en las próximas 72 h (YT_ANTES_HORAS) se sube antes a YouTube, privado y
+  con la hora de publicación puesta (1 por hora, YT_ANTES_POR_VUELTA, para no gastar el cupo de golpe). El estado
+  guarda `"yt_programado"`. Si después se frena (⛔), el video se deja privado en YouTube y no sale.
   `"youtube": {"titulo": "...", "descripcion": "...", "etiquetas": ["..."]}` en la marca cambia título, descripción
   y etiquetas solo en YouTube (cada campo es opcional; si falta, usa la primera línea y el texto de siempre).
 - "¿Por qué no salió?" → columna G de su fila, los avisos (issues con etiqueta `resumen`) y la última corrida de
