@@ -630,7 +630,7 @@ def main():
         token = acceso_google()
         for pestana in COLAS:
             try:
-                filas = google.leer(token, HOJA, f"'{pestana}'!A2:K")
+                filas = google.leer(token, HOJA, f"'{pestana}'!A2:{'K' if pestana == COLA else 'J'}")   # las otras pestañas tienen 10 columnas: pedir K da error
             except Exception as ex:
                 if pestana == COLA:
                     raise
