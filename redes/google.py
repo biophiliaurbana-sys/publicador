@@ -78,3 +78,18 @@ def subir(token, ruta, carpeta_id, nombre=None, tipo="video/mp4"):
     _, cuerpo = pedir(_req(token, cab["Location"], "PUT", cuerpo=open(ruta, "rb").read(),
                            cabeceras={"Content-Type": tipo}), crudo=True)
     return f"https://drive.google.com/file/d/{json.loads(cuerpo)['id']}/view"
+
+
+def arreglo_hecho(token, archivo_id):
+    """El arreglo que ya se le hizo a un video de Drive (ver reemplazar), o "" si ninguno."""
+    r = pedir(_req(token, f"https://www.googleapis.com/drive/v3/files/{archivo_id}?fields=appProperties&supportsAllDrives=true"))
+    return (r.get("appProperties") or {}).get("arreglo", "")
+
+
+def reemplazar(token, archivo_id, ruta, arreglo, tipo="video/mp4"):
+    """Cambia el contenido de un archivo de Drive: mismo link, nombre y carpeta. La versión anterior queda en el historial
+    de versiones de Drive unos 30 días. Anota el arreglo en el mismo paso, para no hacerlo dos veces."""
+    cab, _ = pedir(_req(token, f"https://www.googleapis.com/upload/drive/v3/files/{archivo_id}?uploadType=resumable&supportsAllDrives=true",
+                        "PATCH", {"appProperties": {"arreglo": arreglo}},
+                        cabeceras={"X-Upload-Content-Type": tipo, "X-Upload-Content-Length": str(os.path.getsize(ruta))}), crudo=True)
+    pedir(_req(token, cab["Location"], "PUT", cuerpo=open(ruta, "rb").read(), cabeceras={"Content-Type": tipo}), crudo=True)
