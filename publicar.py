@@ -4,7 +4,8 @@
 
 La cola es una planilla de Google tuya (variable HOJA_COLA), pestaña "cola", una fila por video:
   A página · B fecha · C hora · D video (link de Drive) · E texto · F portada (link, opcional)
-  G estado y H detalle → los escribe el sistema; no los toques. I prueba (auto/manual) y J redes, opcionales.
+  G estado y H detalle → los escribe el sistema; no los toques. I prueba (auto/manual), J redes y K cámara rápida
+  (ej. "0:41-0:47 x3"), opcionales.
   Además de "cola" se lee "cola-biophilia" (misma forma), para que Biophilia tenga su cola aparte (ver COLAS).
 Las páginas se configuran en la pestaña "paginas" de esa misma planilla (ver config.py). Los videos quedan
 privados en tu Drive: nadie más los ve. Además revisa los *releases* de los repos privados de las páginas que
@@ -16,7 +17,7 @@ import datetime, json, os, re, shutil, sys, urllib.request
 from zoneinfo import ZoneInfo
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
-from redes import google, meta, youtube
+from redes import google, meta, rapido, youtube
 from redes import github as gh_repos
 import config, metricas, resumen
 
@@ -120,13 +121,15 @@ def publicar_en(red, pag, video, texto, portada, ligero, prueba=None, yt=None, p
 class Fila:
     """Un video de la planilla (cola hecha a mano). n = número de fila (la 1 son los títulos)."""
     def __init__(self, token, n, fila, pestana=COLA):
-        fila = (fila + [""] * 10)[:10]
+        fila = (fila + [""] * 11)[:11]
         self.token, self.n, self.pestana = token, n, pestana
-        self.nombre, self.fecha, self.hora, self.video, self.texto, self.portada, self.resumen, self.detalle, prueba, redes = fila
+        self.nombre, self.fecha, self.hora, self.video, self.texto, self.portada, self.resumen, self.detalle, prueba, redes, arreglo = fila
         # columna I (opcional): "auto" o "manual" = Reel de prueba en Instagram (solo lo ven no seguidores)
         self.prueba = prueba.strip().lower() if prueba.strip().lower() in ("auto", "manual") else None
         # columna J (opcional): solo algunas redes de la página, separadas por coma (ej. "instagram")
         self.redes = [r.strip().lower() for r in redes.split(",") if r.strip()] or None
+        # columna K (opcional): cámara rápida, ej. "0:41-0:47 x3"; se le hace al video de Drive antes de publicarlo (ver arreglar)
+        self.arreglo = arreglo.strip()
         self.etiqueta = f"fila {n}" if pestana == COLA else f"{pestana} fila {n}"
         self.vacia = not self.nombre.strip() or not self.video.strip()
         self.estado = json.loads(self.detalle) if self.detalle.strip().startswith("{") else {}
@@ -309,6 +312,47 @@ def revisar(item, ahora):
                    f"Lo sigo intentando solo cada hora; no tienes que hacer nada.\n\nError: `{estado.get('error')}`")
         guardar(f"⏳ reintento cada hora ({estado.get('error', '')[:80]})"
                 + (f" · ya salió en {', '.join(sorted(hechas))}" if hechas else ""))
+
+
+def arreglar(item):
+    """Cámara rápida (columna K de la planilla): cambia el video de Drive por el arreglado, apenas se pide, para poder
+    verlo antes de que salga. Devuelve False si falta hacerlo: así nunca se publica el video sin el arreglo."""
+    texto, estado = getattr(item, "arreglo", ""), item.estado
+    if not texto or item.vacia or estado.get("arreglado") == texto or estado.get("listo") or estado.get("vencido") \
+            or estado.get("hechas") or item.resumen.strip().startswith("⛔"):
+        return True
+    if PRUEBA:
+        print(f"· {item.etiqueta}: (prueba) falta la cámara rápida {texto}")
+        return True
+    if estado.get("arreglo_fallas", 0) >= 3:   # ya se avisó: espera a que alguien corrija la columna K o la borre
+        return False
+    carpeta = os.path.join(AQUI, "bajados", "arreglos")
+    os.makedirs(carpeta, exist_ok=True)
+    original, nuevo = os.path.join(carpeta, "original.mp4"), os.path.join(carpeta, "nuevo.mp4")
+    try:
+        ident = google.id_drive(item.video)
+        if google.arreglo_hecho(item.token, ident) != texto:
+            google.bajar(item.token, ident, original)
+            rapido.acelerar(original, texto, nuevo)
+            google.reemplazar(item.token, ident, nuevo, texto)
+        estado["arreglado"] = texto
+        estado.pop("arreglo_fallas", None)
+        print(f"· {item.etiqueta}: cámara rápida lista ({texto})")
+        item.guardar("✂️ cámara rápida lista")
+        return True
+    except Exception as ex:
+        error = " ".join(str(ex).split())[:200]
+        estado["arreglo_fallas"] = estado.get("arreglo_fallas", 0) + 1
+        print(f"· {item.etiqueta}: no pude hacer la cámara rápida: {error}")
+        if estado["arreglo_fallas"] == 3:
+            avisar(f"⚠️ {item.nombre}: no pude hacer la cámara rápida ({item.etiqueta})",
+                   f"El video no sale hasta arreglarlo. Pedido: `{texto}`\n\nError: `{error}`")
+        item.guardar(f"⚠️ no pude hacer la cámara rápida ({error[:80]})")
+        return False
+    finally:
+        for f in (original, nuevo):
+            if os.path.exists(f):
+                os.remove(f)
 
 
 def youtube_antes(item, pag, momento, guardar):
@@ -586,7 +630,7 @@ def main():
         token = acceso_google()
         for pestana in COLAS:
             try:
-                filas = google.leer(token, HOJA, f"'{pestana}'!A2:J")
+                filas = google.leer(token, HOJA, f"'{pestana}'!A2:{'K' if pestana == COLA else 'J'}")   # las otras pestañas tienen 10 columnas: pedir K da error
             except Exception as ex:
                 if pestana == COLA:
                     raise
@@ -624,7 +668,8 @@ def main():
             print(f"{repo}: no pude recuperar videos ({' '.join(str(ex).split())[:200]})")
     for item in items:
         try:
-            revisar(item, ahora)
+            if arreglar(item):
+                revisar(item, ahora)
         except Exception as ex:   # un video malo no frena a los demás
             print(f"· {item.etiqueta}: error inesperado: {ex}")
     if PRUEBA:   # "solo probar" también muestra las reproducciones de cada página (metricas.py)

@@ -10,6 +10,8 @@ Pedidos típicos:
 - "¿Qué hay en la cola?" → pestaña `cola`; la columna G dice el estado de cada video.
 - "Saca/cambia un video" → borra o edita su fila, solo si la columna G no dice ✅.
 - "Frena tal video" → `python frenar.py <link de Drive>` (pone ⛔ en la columna G; no borra nada).
+- "Pon cámara rápida del minuto A al B" → columna K de su fila: `0:41-0:47 x3` (varios tramos, separados por `;`). En la
+  siguiente vuelta el publicador cambia el video de Drive por el arreglado (mismo link) y recién después lo publica.
 - "Agrega una página" → una fila nueva en la pestaña `paginas` + sus secretos `META_...`/`YT_...` (los guarda el dueño).
 - Páginas que se arman solas (columna "repo"): su cola son los *releases* de ese repo privado, con una marca oculta
   (ver `redes/github.py`); frenar = poner ⛔ al inicio del título del release. `"redes": ["youtube"]` en la marca
