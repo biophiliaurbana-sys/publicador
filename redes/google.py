@@ -3,9 +3,13 @@ Un solo cliente OAuth (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) y un refresh tok
 que se saca una vez con autorizar_google.py. Los archivos quedan privados en tu Drive: nadie más los ve."""
 import json, os, re, urllib.error, urllib.parse, urllib.request
 
+from redes.reintentos import insistir
+
 
 class ErrorGoogle(Exception):
-    pass
+    def __init__(self, mensaje, codigo=None):
+        super().__init__(mensaje)
+        self.codigo = codigo
 
 
 def pedir(req, crudo=False):
@@ -14,7 +18,7 @@ def pedir(req, crudo=False):
             cuerpo = r.read()
             return (r.headers, cuerpo) if crudo else (json.loads(cuerpo) if cuerpo else {})
     except urllib.error.HTTPError as e:
-        raise ErrorGoogle(f"Google respondió error {e.code}: {e.read()[:400].decode(errors='replace')}")
+        raise ErrorGoogle(f"Google respondió error {e.code}: {e.read()[:400].decode(errors='replace')}", e.code)
 
 
 def acceso(cliente_id, cliente_secreto, refresh):
@@ -41,7 +45,7 @@ def leer(token, hoja, rango):
 
 def escribir(token, hoja, rango, filas):
     url = f"{HOJAS}/{hoja}/values/{urllib.parse.quote(rango)}?valueInputOption=RAW"
-    pedir(_req(token, url, "PUT", {"values": filas}))
+    insistir(lambda: pedir(_req(token, url, "PUT", {"values": filas})))
 
 
 def agregar(token, hoja, rango, filas):

@@ -10,7 +10,7 @@ La cola es una planilla de Google tuya (variable HOJA_COLA), pestaña "cola", un
 Las páginas se configuran en la pestaña "paginas" de esa misma planilla (ver config.py). Los videos quedan
 privados en tu Drive: nadie más los ve. Además revisa los *releases* de los repos privados de las páginas que
 arman su contenido solas (columna "repo" de la pestaña paginas, secreto LLAVE_REPOS; ver redes/github.py).
-Cada red se marca apenas sale, así un reintento nunca la repite. Si una red falla, las otras salen igual y la
+Cada red se anota antes de subir y se marca apenas sale, así un reintento nunca la repite (ver aclarar_a_medias). Si una red falla, las otras salen igual y la
 que falló se reintenta cada hora con una versión más liviana; a la 3.ª vuelta llega un aviso y a las 24 h se deja.
 Las claves vienen todas juntas en la variable SECRETOS (JSON); cada página dice en su archivo cuál usa."""
 import datetime, json, os, re, shutil, sys, urllib.request
@@ -245,6 +245,7 @@ def revisar(item, ahora):
         print(f"· {item.etiqueta}: el {momento:%d/%m} es día de pausa (pausa.txt), no se publica")
         guardar(f"⏸️ no sale: el {momento:%d/%m} es día de pausa (cámbiale la fecha si quieres que salga)")
         return
+    aclarar_a_medias(item, pag, guardar)
     hechas = set(estado.get("hechas", []))
     faltan = [r for r in pag["redes"] if r not in hechas]
     print(f"· {item.etiqueta}: {item.nombre} {momento:%d/%m %H:%M} · falta: {', '.join(faltan)}")
@@ -279,6 +280,8 @@ def revisar(item, ahora):
     os.makedirs(carpeta, exist_ok=True)
     archivo, portada_archivo = item.bajar(carpeta)
     for red in faltan:
+        estado["subiendo"] = red
+        guardar("⏳ subiendo…")   # se anota ANTES de subir: si no se puede guardar, tampoco se publica
         try:
             ident = publicar_en(red, pag, archivo, item.texto, portada_archivo, ligero=estado.get("intentos", 0) > 0,
                                 prueba=getattr(item, "prueba", None), yt=getattr(item, "youtube", None))
@@ -288,6 +291,7 @@ def revisar(item, ahora):
         except meta.NoQuedoDePrueba as ex:   # no se reintenta: volvería a salir como Reel normal
             estado["error"] = f"{red}: {ex}"
             estado["vencido"] = True
+            estado.pop("subiendo", None)
             print(f"  ⛔ {estado['error']}")
             avisar(f"⛔ {pag['nombre']}: el Reel de prueba salió como Reel normal", f"{item.etiqueta}: {ex}")
             estado["hechas"] = sorted(hechas)
@@ -297,10 +301,15 @@ def revisar(item, ahora):
             estado["error"] = f"{red}: {' '.join(str(ex).split())[:300]}"
             print(f"  ⏳ {estado['error']}")
         estado["hechas"] = sorted(hechas)
+        estado.pop("subiendo", None)
         guardar("⏳ subiendo…")   # se guarda red por red: si algo se corta, lo que ya salió no se repite
     if set(pag["redes"]) <= hechas:
         estado["listo"] = True
-        guardar(f"✅ publicado en {', '.join(pag['redes'])} ({ahora:%d/%m %H:%M})")
+        dudas = estado.get("dudas", [])
+        guardar(f"✅ publicado en {', '.join(pag['redes'])} ({ahora:%d/%m %H:%M})"
+                + (f" · revisa si salió en {', '.join(dudas)}" if dudas else ""))
+        if dudas:   # no se sabe si salió: se conserva el video por si hay que subirlo a mano
+            return
         try:
             item.limpiar()
         except Exception as ex:
@@ -312,6 +321,26 @@ def revisar(item, ahora):
                    f"Lo sigo intentando solo cada hora; no tienes que hacer nada.\n\nError: `{estado.get('error')}`")
         guardar(f"⏳ reintento cada hora ({estado.get('error', '')[:80]})"
                 + (f" · ya salió en {', '.join(sorted(hechas))}" if hechas else ""))
+
+
+def aclarar_a_medias(item, pag, guardar):
+    """La corrida anterior anotó que iba a subir a una red y nunca pudo guardar cómo le fue (GitHub o Google caídos, o
+    corrida cortada). Puede que ya haya salido: no se sube otra vez, se avisa para revisarlo a mano."""
+    estado = item.estado
+    red = estado.get("subiendo")
+    if not red:
+        return
+    print(f"· {item.etiqueta}: {red} quedó a medias en la corrida anterior; no se repite")
+    if PRUEBA:
+        return
+    avisar(f"⚠️ {pag['nombre']}: revisa si salió en {red} ({item.etiqueta})",
+           f"Al subir este video a {red} no pude guardar si salió o no. Para no publicarlo dos veces, no lo subo de nuevo.\n\n"
+           f"- Si está en {red}: no hay que hacer nada.\n"
+           f"- Si no está: súbelo a mano. El video sigue guardado en la cola.")
+    estado.pop("subiendo")
+    estado["hechas"] = sorted(set(estado.get("hechas", [])) | {red})
+    estado["dudas"] = sorted(set(estado.get("dudas", [])) | {red})
+    guardar(f"⚠️ revisa si salió en {red}")
 
 
 def arreglar(item):
@@ -364,13 +393,17 @@ def youtube_antes(item, pag, momento, guardar):
     os.makedirs(carpeta, exist_ok=True)
     try:
         archivo, portada = item.bajar(carpeta)
+        estado["subiendo"] = "youtube"
+        guardar("⏳ subiendo a YouTube por adelantado…")   # antes de subir: ver aclarar_a_medias
         ident = publicar_en("youtube", pag, archivo, item.texto, portada, ligero=False,
                             yt=getattr(item, "youtube", None), publicar_el=momento)
     except Exception as ex:
+        estado.pop("subiendo", None)
         print(f"  (youtube por adelantado no resultó, se reintenta: {' '.join(str(ex).split())[:200]})")
         return
     estado["hechas"] = sorted(set(estado.get("hechas", [])) | {"youtube"})
     estado.setdefault("ids", {})["youtube"] = str(ident)
+    estado.pop("subiendo", None)
     estado["yt_programado"] = f"{momento:%Y-%m-%d %H:%M}"
     print(f"  ✅ youtube: subido por adelantado ({ident}), sale solo el {momento:%d/%m %H:%M}")
     guardar(f"🕒 en cola para el {momento:%d/%m} a las {momento:%H:%M} (YouTube ya programado)")
