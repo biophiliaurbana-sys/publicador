@@ -47,6 +47,16 @@ def subir(acceso, video, titulo, descripcion, privacidad="public", etiquetas=Non
     return json.loads(cuerpo)["id"]
 
 
+def programar(acceso, video_id, publicar_el):
+    """Cambia la hora de un video ya subido y todavía sin publicar (publicar_el: datetime con zona)."""
+    hora = publicar_el.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _pedir(urllib.request.Request("https://www.googleapis.com/youtube/v3/videos?part=status", method="PUT",
+                                  data=json.dumps({"id": video_id, "status": {"privacyStatus": "private", "publishAt": hora,
+                                                   "selfDeclaredMadeForKids": False,
+                                                   "containsSyntheticMedia": False}}).encode(),
+                                  headers={"Authorization": f"Bearer {acceso}", "Content-Type": "application/json"}))
+
+
 def dejar_privado(acceso, video_id):
     """Quita la publicación programada (el video queda privado en el canal). Se usa al frenar un video ya subido."""
     _pedir(urllib.request.Request("https://www.googleapis.com/youtube/v3/videos?part=status", method="PUT",

@@ -26,7 +26,7 @@ VENCE_HORAS = 24
 # YouTube por adelantado: lo que sale en las próximas YT_ANTES_HORAS se sube antes, privado y con la hora de
 # publicación puesta (YouTube lo publica solo). Así no depende de que la llave siga viva a esa hora y el video ya no
 # queda solo en Drive/GitHub. Máximo YT_ANTES_POR_VUELTA en la primera corrida de cada hora, para no gastar de golpe el cupo diario de subidas.
-# YT_ANTES_HORAS=0 lo apaga.
+# YT_ANTES_HORAS=0 lo apaga. Una página puede pedir más anticipación en la columna K de la pestaña "paginas".
 YT_ANTES_HORAS = float(os.environ.get("YT_ANTES_HORAS") or 72)
 YT_ANTES_POR_VUELTA = int(os.environ.get("YT_ANTES_POR_VUELTA") or 1)
 _yt_antes = {"hechos": 0}
@@ -250,8 +250,9 @@ def revisar(item, ahora):
     faltan = [r for r in pag["redes"] if r not in hechas]
     print(f"· {item.etiqueta}: {item.nombre} {momento:%d/%m %H:%M} · falta: {', '.join(faltan)}")
     if ahora < momento:
+        mover_en_youtube(item, pag, momento, ahora)
         if "youtube" in faltan and not PRUEBA and pag.get("youtube") and YT_ANTES_HORAS > 0 \
-                and momento - ahora <= datetime.timedelta(hours=YT_ANTES_HORAS) \
+                and momento - ahora <= datetime.timedelta(hours=pag.get("yt_antes_horas", YT_ANTES_HORAS)) \
                 and momento - ahora > datetime.timedelta(minutes=20) and _yt_antes["hechos"] < YT_ANTES_POR_VUELTA and ahora.minute < 15:   # 1 vuelta por hora
             youtube_antes(item, pag, momento, guardar)
             hechas = set(estado.get("hechas", []))
@@ -407,6 +408,23 @@ def youtube_antes(item, pag, momento, guardar):
     estado["yt_programado"] = f"{momento:%Y-%m-%d %H:%M}"
     print(f"  ✅ youtube: subido por adelantado ({ident}), sale solo el {momento:%d/%m %H:%M}")
     guardar(f"🕒 en cola para el {momento:%d/%m} a las {momento:%H:%M} (YouTube ya programado)")
+
+
+def mover_en_youtube(item, pag, momento, ahora):
+    """Si a un video ya programado en YouTube le cambiaron la fecha o la hora en la cola, se cambia también allá."""
+    estado = item.estado
+    vid = (estado.get("ids") or {}).get("youtube")
+    nueva = f"{momento:%Y-%m-%d %H:%M}"
+    if PRUEBA or not vid or not estado.get("yt_programado") or estado["yt_programado"] == nueva:
+        return
+    if cuando(*estado["yt_programado"].split()) <= ahora:   # ya salió en YouTube: no se toca
+        return
+    try:
+        youtube.programar(acceso_google(pag["youtube"]), vid, momento)
+        estado["yt_programado"] = nueva   # se guarda junto con el "🕒 en cola…" de revisar()
+        print(f"  ✅ youtube: {vid} cambiado al {momento:%d/%m %H:%M}")
+    except Exception as ex:
+        print(f"  (no pude cambiar la hora en YouTube de {vid}, se reintenta: {' '.join(str(ex).split())[:150]})")
 
 
 def sacar_de_youtube(item):
