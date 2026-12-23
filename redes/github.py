@@ -5,12 +5,16 @@ El release lleva en su texto una marca oculta con la página, la fecha, la hora 
 El título del release muestra el estado (🕒 ⏳ ✅ ⚠️). Si empieza con ⛔, está frenado y no sale."""
 import base64, json, re, urllib.error, urllib.request
 
+from redes.reintentos import insistir
+
 API = "https://api.github.com"
 MARCA = re.compile(r"<!--\s*publicador\s*(\{.*?\})\s*-->", re.S)
 
 
 class ErrorGitHub(Exception):
-    pass
+    def __init__(self, mensaje, codigo=None):
+        super().__init__(mensaje)
+        self.codigo = codigo
 
 
 class _SinRedireccion(urllib.request.HTTPRedirectHandler):
@@ -38,7 +42,7 @@ def pedir(llave, metodo, url, datos=None, cabeceras=None, crudo=False, cuerpo=No
             cuerpo = resp.read()
             return cuerpo if crudo else json.loads(cuerpo or b"null")
     except urllib.error.HTTPError as e:
-        raise ErrorGitHub(f"GitHub respondió error {e.code}: {e.read()[:300].decode(errors='replace')}")
+        raise ErrorGitHub(f"GitHub respondió error {e.code}: {e.read()[:300].decode(errors='replace')}", e.code)
 
 
 def releases(llave, repo, cuantos=100):   # los más nuevos primero; los ya ✅ se saltan rápido
@@ -57,7 +61,7 @@ def poner_marca(texto, marca):
 
 
 def editar(llave, repo, release_id, **campos):
-    pedir(llave, "PATCH", f"/repos/{repo}/releases/{release_id}", campos)
+    insistir(lambda: pedir(llave, "PATCH", f"/repos/{repo}/releases/{release_id}", campos))
 
 
 def bajar(llave, repo, asset_id, destino):

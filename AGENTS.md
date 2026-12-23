@@ -57,6 +57,11 @@ En el repo de la página, sube la imagen (jpg 1080x1920, menos de 2 MB) y agrega
 si el video ya salió, cambia la portada en Facebook y YouTube (Instagram no se puede por API); si aún no sale,
 reemplaza la portada del release. Marca la entrada con `"hecho": true` y el resultado.
 
+## Para que un video no salga dos veces
+Antes de subir a cada red se anota `"subiendo": "<red>"` en el estado del video (release o columna H) y al terminar se cambia por
+`hechas`. Guardar se reintenta ~1 minuto si GitHub o Google fallan (`redes/reintentos.py`). Si no se puede anotar, no se sube. Si una
+corrida encuentra `subiendo` de la anterior, no sabe si salió: no lo repite, lo pone en `dudas`, avisa para revisarlo a mano y conserva el video.
+
 ## Volver a tener el video de algo ya publicado (para recopilaciones)
 Al publicar, el publicador borra el video adjunto del release (para no llenar GitHub). Si la página lo necesita de nuevo
 (ej. un video "top" que junta los más vistos), agrega en su repo un `recuperar.json` con `[{"release": "<etiqueta>"}, …]`.

@@ -69,6 +69,8 @@ def estado_de(it, momento, pag, ahora):
     if it.resumen.strip().startswith("⛔"):
         return "⛔", "frenado, no se publica"
     if e.get("listo"):
+        if e.get("dudas"):   # se subió pero no se pudo anotar el resultado (ver aclarar_a_medias en publicar.py)
+            return "❌", f"revisa a mano si salió en {redes_txt(e['dudas'])}"
         return "✅", f"salió en {redes_txt(hechas)}"
     if e.get("vencido"):
         return "❌", f"NO salió en {redes_txt(faltan)}" + (f" (sí en {redes_txt(hechas)})" if hechas else "")
