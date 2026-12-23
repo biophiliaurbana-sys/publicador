@@ -145,8 +145,9 @@ def yt(ruta, base="https://www.googleapis.com/youtube/v3", **q):
 
 
 def analytics(**q):
+    q.setdefault("startDate", "2026-01-01")
     return yt("reports", base="https://youtubeanalytics.googleapis.com/v2", ids="channel==MINE",
-              startDate="2026-01-01", endDate=dt.date.today().isoformat(), **q)
+              endDate=dt.date.today().isoformat(), **q)
 
 
 def youtube():
@@ -231,7 +232,33 @@ def youtube():
                 out("error", donde="youtube", detalle=str(e)[:300])
 
 
-if __name__ == "__main__":
+def pagina_dia():
+    """Totales diarios de la página (últimos 40 días): vistas, seguidores nuevos, interacción."""
+    yo = meta("me", fields="id")
+    hasta = dt.datetime.now(dt.timezone.utc)
+    desde = hasta - dt.timedelta(days=40)
+    for m in ("page_media_view", "page_video_views", "page_impressions_unique", "page_post_engagements",
+              "page_daily_follows_unique", "page_daily_unfollows_unique", "page_follows", "page_video_view_time"):
+        d = meta(f"{yo.get('id')}/insights", metric=m, period="day", since=int(desde.timestamp()), until=int(hasta.timestamp()))
+        if d.get("data"):
+            out("fb_dia", metrica=m, valores=[(v.get("end_time", "")[:10], v.get("value")) for v in d["data"][0].get("values", [])])
+        else:
+            out("error", donde=f"fb_dia {m}", detalle=str(d.get("error", ""))[:200])
+    if YT:
+        a = analytics(dimensions="day", metrics="views,engagedViews,estimatedMinutesWatched,subscribersGained,subscribersLost",
+                      startDate=(dt.date.today() - dt.timedelta(days=40)).isoformat())
+        if "error" in a:
+            a = analytics(dimensions="day", metrics="views,estimatedMinutesWatched,subscribersGained,subscribersLost",
+                          startDate=(dt.date.today() - dt.timedelta(days=40)).isoformat())
+        out("yt_dia", cols=[h["name"] for h in a.get("columnHeaders", [])], filas=a.get("rows"), error=a.get("error"))
+
+
+if __name__ == "__main__" and os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "solo_pagina.txt")):
+    try:
+        pagina_dia()
+    except Exception as e:
+        out("error", donde="pagina_dia", detalle=str(e)[:300])
+elif __name__ == "__main__":
     if META:
         try:
             facebook()
