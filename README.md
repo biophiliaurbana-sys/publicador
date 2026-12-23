@@ -55,7 +55,8 @@ Una planilla de Google con 2 pestañas (o 3 si usas las avanzadas):
 - Columnas avanzadas (opcionales), para páginas que **arman sus videos solas con código** en un repo privado:
   **F por día** (cuántos videos se esperan al día; si faltan, llega un aviso), **G repo** (repo privado donde
   deja sus videos como *releases*), **H armar con** (el workflow que los arma; si faltan videos, se relanza solo),
-  **I armar desde** (desde qué hora relanzarlo) y **J datos** (inputs del workflow en JSON). Ver `config.py`.
+  **I armar desde** (desde qué hora relanzarlo) y **J datos** (inputs del workflow en JSON) y **K YouTube antes** (con cuántos
+  días de anticipación se suben sus videos a YouTube, ya programados). Ver `config.py`.
 
 ### Pestaña `otros` (opcional, avanzada)
 

@@ -11,6 +11,8 @@ Pestaña "paginas" de la planilla de la cola (fila 1 = títulos; una fila por p�
   H armar con     → (opcional) workflow de ese repo que arma los videos (ej. diario.yml): si faltan, se relanza
   I armar desde   → (opcional) desde qué hora relanzarlo (ej. 07:00)
   J datos         → (opcional) inputs del workflow, en JSON (ej. {"prueba": false})
+  K YouTube antes → (opcional) con cuántos días de anticipación se suben sus videos a YouTube, ya programados
+                    (ej. 30). Vacío = lo normal (YT_ANTES_HORAS en publicar.py)
 
 Pestaña "otros" (opcional): páginas que publican desde su propio repo y dejan un aviso diario (issue con la
 etiqueta "video"); el publicador no las sube, solo las cuenta en el resumen y las relanza si no se armaron:
@@ -38,12 +40,12 @@ def _armar(repo, wf, desde, datos):
 def desde_planilla(leer):
     """leer(rango) → filas. Devuelve (paginas, repos, otros) o None si la planilla no tiene la pestaña "paginas"."""
     try:
-        filas = leer("paginas!A2:J")
+        filas = leer("paginas!A2:K")
     except Exception:
         return None
     paginas, repos = {}, []
     for f in filas:
-        f = (f + [""] * 10)[:10]
+        f = (f + [""] * 11)[:11]
         clave = f[0].strip().lower()
         if not clave:
             continue
@@ -55,6 +57,8 @@ def desde_planilla(leer):
             pag["youtube"] = f[4].strip()
         if f[5].strip().isdigit():
             pag["por_dia"] = int(f[5])
+        if f[10].strip().isdigit():
+            pag["yt_antes_horas"] = int(f[10]) * 24
         armar = _armar(f[6], f[7], f[8], f[9])
         if armar:
             pag["armar"] = armar
