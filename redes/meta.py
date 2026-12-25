@@ -12,7 +12,9 @@ class NoQuedoDePrueba(Exception):
 
 
 class ErrorMeta(Exception):
-    pass
+    def __init__(self, mensaje, codigo=None):
+        super().__init__(mensaje)
+        self.codigo = codigo   # código HTTP (400, 500…) si vino de una respuesta de Meta
 
 
 def pedir(metodo, url, datos=None, cabeceras=None, cuerpo=None):
@@ -22,7 +24,7 @@ def pedir(metodo, url, datos=None, cabeceras=None, cuerpo=None):
     try:
         return json.load(urllib.request.urlopen(r, timeout=600))
     except urllib.error.HTTPError as e:
-        raise ErrorMeta(f"Meta respondió error {e.code}: {e.read()[:400].decode(errors='replace')}")
+        raise ErrorMeta(f"Meta respondió error {e.code}: {e.read()[:400].decode(errors='replace')}", e.code)
 
 
 def cuenta(token):

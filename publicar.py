@@ -13,11 +13,11 @@ arman su contenido solas (columna "repo" de la pestaña paginas, secreto LLAVE_R
 Cada red se anota antes de subir y se marca apenas sale, así un reintento nunca la repite (ver aclarar_a_medias). Si una red falla, las otras salen igual y la
 que falló se reintenta cada hora con una versión más liviana; a la 3.ª vuelta llega un aviso y a las 24 h se deja.
 Las claves vienen todas juntas en la variable SECRETOS (JSON); cada página dice en su archivo cuál usa."""
-import datetime, json, os, re, shutil, sys, urllib.request
+import datetime, json, os, re, shutil, sys, time, urllib.request
 from zoneinfo import ZoneInfo
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
-from redes import google, meta, rapido, youtube
+from redes import ganchos, google, meta, rapido, youtube
 from redes import github as gh_repos
 import config, metricas, resumen
 
@@ -30,6 +30,8 @@ VENCE_HORAS = 24
 YT_ANTES_HORAS = float(os.environ.get("YT_ANTES_HORAS") or 72)
 YT_ANTES_POR_VUELTA = int(os.environ.get("YT_ANTES_POR_VUELTA") or 1)
 _yt_antes = {"hechos": 0}
+GANCHO_B = "gancho-b.mp4"   # segundo comienzo del mismo video, adjunto al release: solo Facebook lo usa (ver probar_ganchos)
+GANCHOS_MINUTOS = float(os.environ.get("GANCHOS_MINUTOS") or 120)   # cuánto dura la prueba (Facebook acepta de 30 min a 7 días)
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
 TOKEN_GH = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN", "")
 SECRETOS = {k: v.strip() if isinstance(v, str) else v for k, v in json.loads(os.environ.get("SECRETOS") or "{}").items()}  # sin espacios pegados por error
@@ -172,6 +174,8 @@ class Lanzamiento:
         self.titulo = m.get("titulo") or f"{self.nombre} · {self.fecha} {self.hora}"
         self.etiqueta = f"{repo.split('/')[-1]} {rel.get('tag_name')}"
         self.archivos = rel.get("assets") or []
+        # 2 ganchos: solo si el release trae el segundo video; "ganchos": {"a", "b"} en la marca dice qué frase abre cada uno
+        self.ganchos = (m.get("ganchos") or {}) if any(a["name"] == GANCHO_B for a in self.archivos) else None
         self.cuerpo = rel.get("body") or ""
 
     def guardar(self, resumen):
@@ -182,7 +186,12 @@ class Lanzamiento:
             self.resumen, self.cuerpo = nombre, cuerpo
 
     def _archivo(self, *extensiones):
-        return next((a for a in self.archivos if a["name"].lower().endswith(extensiones)), None)
+        return next((a for a in self.archivos if a["name"].lower().endswith(extensiones) and a["name"] != GANCHO_B), None)
+
+    def bajar_gancho_b(self, carpeta):
+        """El mismo video con el segundo gancho, o None si el release no lo trae."""
+        otro = next((a for a in self.archivos if a["name"] == GANCHO_B), None)
+        return gh_repos.bajar(self.llave, self.repo, otro["id"], os.path.join(carpeta, GANCHO_B)) if otro else None
 
     def bajar(self, carpeta):
         video = self._archivo(".mp4", ".mov")
@@ -267,6 +276,16 @@ def revisar(item, ahora):
         extra = " (YouTube ya programado)" if estado.get("yt_programado") else ""
         guardar(f"🕒 en cola para el {momento:%d/%m} a las {momento:%H:%M}{extra}")
         return
+    prueba_ab = estado.get("ab") or {}
+    if "facebook" in faltan and prueba_ab.get("id") and not PRUEBA:   # hay una prueba de 2 ganchos andando
+        faltan = [r for r in faltan if r != "facebook"]
+        if terminar_ganchos(item, pag, prueba_ab, ahora):
+            hechas.add("facebook")
+            estado["hechas"] = sorted(hechas)
+            estado.pop("error", None)
+        if not faltan:
+            cerrar(item, pag, hechas, ahora, guardar)
+            return
     if ahora > momento + datetime.timedelta(hours=VENCE_HORAS):
         estado["vencido"] = True
         avisar(f"⚠️ {pag['nombre']}: no salió en {', '.join(faltan)}",
@@ -281,6 +300,8 @@ def revisar(item, ahora):
     os.makedirs(carpeta, exist_ok=True)
     archivo, portada_archivo = item.bajar(carpeta)
     for red in faltan:
+        if red == "facebook" and probar_ganchos(item, pag, archivo, portada_archivo, carpeta, ahora, guardar):
+            continue   # Facebook está probando los 2 ganchos y publica el ganador
         estado["subiendo"] = red
         guardar("⏳ subiendo…")   # se anota ANTES de subir: si no se puede guardar, tampoco se publica
         try:
@@ -304,10 +325,16 @@ def revisar(item, ahora):
         estado["hechas"] = sorted(hechas)
         estado.pop("subiendo", None)
         guardar("⏳ subiendo…")   # se guarda red por red: si algo se corta, lo que ya salió no se repite
+    cerrar(item, pag, hechas, ahora, guardar)
+
+
+def cerrar(item, pag, hechas, ahora, guardar):
+    """Después de intentar cada red: ✅ si ya salió en todas, 🧪 si Facebook aún prueba los ganchos, ⏳ si algo falló."""
+    estado = item.estado
     if set(pag["redes"]) <= hechas:
         estado["listo"] = True
         dudas = estado.get("dudas", [])
-        guardar(f"✅ publicado en {', '.join(pag['redes'])} ({ahora:%d/%m %H:%M})"
+        guardar(f"✅ publicado en {', '.join(pag['redes'])} ({ahora:%d/%m %H:%M})" + ganador_txt(estado)
                 + (f" · revisa si salió en {', '.join(dudas)}" if dudas else ""))
         if dudas:   # no se sabe si salió: se conserva el video por si hay que subirlo a mano
             return
@@ -315,6 +342,10 @@ def revisar(item, ahora):
             item.limpiar()
         except Exception as ex:
             print(f"  (no se pudo borrar el video ya publicado: {' '.join(str(ex).split())[:150]})")
+    elif probando_ganchos(estado) and set(pag["redes"]) - hechas == {"facebook"}:
+        fin = datetime.datetime.fromtimestamp(estado["ab"]["fin"], ZONA)
+        guardar(f"🧪 Facebook prueba 2 ganchos hasta las {fin:%H:%M}"
+                + (f" · ya salió en {', '.join(sorted(hechas))}" if hechas else ""))
     else:
         estado["intentos"] = estado.get("intentos", 0) + 1
         if estado["intentos"] == 3:
@@ -322,6 +353,104 @@ def revisar(item, ahora):
                    f"Lo sigo intentando solo cada hora; no tienes que hacer nada.\n\nError: `{estado.get('error')}`")
         guardar(f"⏳ reintento cada hora ({estado.get('error', '')[:80]})"
                 + (f" · ya salió en {', '.join(sorted(hechas))}" if hechas else ""))
+
+
+def probando_ganchos(estado):
+    ab = estado.get("ab") or {}
+    return bool(ab.get("id")) and not ab.get("ganador")
+
+
+def ganador_txt(estado):
+    ab = estado.get("ab") or {}
+    return f" · ganó el gancho {ab['ganador'].upper()}" if ab.get("ganador") else ""
+
+
+def probar_ganchos(item, pag, video, portada, carpeta, ahora, guardar):
+    """Si el release trae un segundo gancho, sube los 2 videos a Facebook como borrador y crea la prueba A/B. Devuelve
+    True si la prueba quedó andando. Si algo falla devuelve False y el video sale normal, con el gancho de siempre."""
+    estado = item.estado
+    if getattr(item, "ganchos", None) is None or es_descartada(estado):
+        return False
+    token = SECRETOS.get(pag["meta"])
+    ab = estado.setdefault("ab", {})
+    try:
+        if not token or not ganchos.tiene_permiso(token):
+            raise RuntimeError(f"a la llave le falta el permiso {ganchos.PERMISO}")
+        yo = meta.cuenta(token)["id"]
+        if not ab.get("b"):
+            segundo = item.bajar_gancho_b(carpeta)
+            ab["a"] = ganchos.borrador(token, yo, video, item.texto, portada)
+            ab["b"] = ganchos.borrador(token, yo, segundo, item.texto, portada)
+            guardar("🧪 preparando la prueba de 2 ganchos…")   # si la corrida se corta, la siguiente sigue con estos mismos
+        else:   # la vuelta anterior se cortó: puede que la prueba ya exista
+            ab["id"] = ganchos.buscar(token, yo, ab["a"], ab["b"])
+        if not ab.get("id"):
+            try:
+                ab["id"] = ganchos.crear(token, yo, item.titulo, ab["a"], ab["b"], GANCHOS_MINUTOS)
+            except Exception as ex:
+                if ganchos.rechazo_claro(ex):
+                    raise
+                print(f"  (Facebook no contestó bien al crear la prueba: {' '.join(str(ex).split())[:150]})")
+                time.sleep(20)
+                try:
+                    ab["id"] = ganchos.buscar(token, yo, ab["a"], ab["b"])   # ¿la creó igual?
+                except Exception:
+                    ab["id"] = None
+                if not ab["id"]:
+                    ab["dudosas"] = ab.get("dudosas", 0) + 1
+                    if ab["dudosas"] >= 3:
+                        raise
+                    # no se sabe si existe: publicar ahora podría dejar el video dos veces. La vuelta siguiente la busca otra vez
+                    estado["error"] = "facebook: no contestó bien al crear la prueba de ganchos"
+                    return True
+    except Exception as ex:
+        ab.pop("id", None)
+        ab["fallo"] = " ".join(str(ex).split())[:200]
+        print(f"  (sin prueba de ganchos, sale normal: {ab['fallo']})")
+        for letra in ("a", "b"):
+            if ab.get(letra):
+                ganchos.borrar_borrador(token, ab[letra])
+        return False
+    ab["fin"] = int(ahora.timestamp() + GANCHOS_MINUTOS * 60)
+    print("  🧪 facebook: prueba de 2 ganchos andando")
+    guardar("🧪 Facebook está probando 2 ganchos")
+    return True
+
+
+def es_descartada(estado):
+    return bool((estado.get("ab") or {}).get("fallo"))
+
+
+def terminar_ganchos(item, pag, ab, ahora):
+    """Mira cómo va la prueba. True cuando el ganador ya está publicado. Facebook lo publica solo al terminar; si una hora
+    después no lo hizo, se publica desde aquí el mismo borrador (no sale repetido)."""
+    if ahora.timestamp() < ab["fin"]:
+        return False
+    token = SECRETOS.get(pag["meta"])
+    try:
+        gana, numeros = ganchos.resultado(token, ab["id"], ab["a"], ab["b"])
+        pasada = ahora.timestamp() > ab["fin"] + 3600
+        if not gana and not pasada:
+            return False
+        gana = gana or "a"   # Facebook no declaró ganador: queda el de siempre
+        if not ganchos.publicado(token, ab[gana]):
+            if not pasada:
+                return False
+            ganchos.publicar_borrador(token, meta.cuenta(token)["id"], ab[gana], item.texto)
+    except Exception as ex:
+        item.estado["error"] = f"facebook (prueba de ganchos): {' '.join(str(ex).split())[:250]}"
+        print(f"  ⏳ {item.estado['error']}")
+        if ahora.timestamp() < ab["fin"] + 3 * 3600:
+            return False
+        item.estado["dudas"] = sorted(set(item.estado.get("dudas", [])) | {"facebook"})   # no se insiste más: podría repetirse
+        avisar(f"⚠️ {pag['nombre']}: revisa si salió en facebook ({item.etiqueta})",
+               "Terminó la prueba de 2 ganchos y no pude saber si Facebook publicó el ganador. Si no está en la página, "
+               f"publícalo desde los borradores. El video sigue guardado en la cola.\n\nError: `{item.estado['error']}`")
+        return True
+    ab["ganador"], ab["numeros"] = gana, numeros
+    item.estado.setdefault("ids", {})["facebook"] = ab[gana]
+    print(f"  ✅ facebook: ganó el gancho {gana.upper()} ({ab[gana]}) · {json.dumps(numeros)}")
+    return True
 
 
 def aclarar_a_medias(item, pag, guardar):
@@ -457,6 +586,11 @@ def probar_claves():
                     yo = meta.cuenta(token)
                     ig = (yo.get("instagram_business_account") or {}).get("username", "sin Instagram")
                     print(f"{nombre}: clave de Meta OK · Facebook '{yo['name']}' · Instagram @{ig}")
+                    try:
+                        print(f"{nombre}: prueba de 2 ganchos en Facebook: "
+                              + ("la llave puede" if ganchos.tiene_permiso(token) else f"a la llave le falta {ganchos.PERMISO}"))
+                    except Exception as ex:
+                        print(f"{nombre}: no pude ver los permisos de la llave ({' '.join(str(ex).split())[:150]})")
                     try:   # una llave de Meta mal sacada dura 1 hora: se avisa antes de que venza
                         fin = meta.vence(token)
                         if fin:
