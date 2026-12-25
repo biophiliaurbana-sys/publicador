@@ -668,7 +668,45 @@ def recuperar_videos(llave, repo, items):
                                   "Videos recuperados (publicador)")
 
 
+def estadisticas_cifradas():
+    """RAMA TEMPORAL: estadísticas por video (estadisticas_videos.py) de las páginas que se arman solas, CIFRADAS
+    porque el repo es público (la llave privada no está aquí). No publica ni cambia nada."""
+    import base64, collections, subprocess, tempfile
+    cargar_config(acceso_google())
+    d = tempfile.mkdtemp()
+    with open(f"{d}/out.txt", "w") as f:
+        for clave, pag in PAGINAS.items():
+            if not pag or not pag.get("armar") or "buscadores" not in clave:
+                continue
+            env = {**os.environ, "NOMBRE": pag.get("nombre", clave), "META": SECRETOS.get(pag.get("meta", ""), "") or "", "YT": "", "DESDE": "2026-11-20", "RET_DESDE": "2026-11-20", "COM_DESDE": "2026-12-19"}
+            if "youtube" in pag.get("redes", []) and pag.get("youtube"):
+                try:
+                    env["YT"] = acceso_google(pag["youtube"])
+                except Exception as ex:
+                    f.write(json.dumps({"tipo": "error", "pagina": env["NOMBRE"], "donde": "llave YouTube",
+                                        "detalle": " ".join(str(ex).split())[:200]}) + "\n")
+            f.flush()
+            subprocess.run([sys.executable, os.path.join(AQUI, "estadisticas_videos.py")], env=env, stdout=f, stderr=f,
+                           timeout=1500, cwd=AQUI)
+    cuenta = collections.Counter()
+    for linea in open(f"{d}/out.txt", encoding="utf-8", errors="replace"):
+        try:
+            cuenta[json.loads(linea).get("tipo")] += 1
+        except ValueError:
+            cuenta["otra línea"] += 1
+    print("Filas por tipo:", dict(cuenta))
+    subprocess.run(f"openssl rand -out {d}/k 32 && openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:{d}/k -in {d}/out.txt"
+                   f" -out {d}/o.enc && openssl pkeyutl -encrypt -pubin -inkey {AQUI}/llave_estadisticas.pem -in {d}/k"
+                   f" -out {d}/k.enc", shell=True, check=True)
+    for n in ("k.enc", "o.enc"):
+        b = base64.b64encode(open(f"{d}/{n}", "rb").read()).decode()
+        for i in range(0, len(b), 3000):
+            print(f"CIFRADO {n} {b[i:i + 3000]}")
+
+
 def main():
+    if PRUEBA and os.path.exists(os.path.join(AQUI, "llave_estadisticas.pem")):   # solo en la rama temporal
+        return estadisticas_cifradas()
     if "--prueba-youtube" in sys.argv:
         return prueba_youtube()
     ahora = datetime.datetime.now(ZONA)
