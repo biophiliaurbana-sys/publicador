@@ -63,6 +63,16 @@ Antes de subir a cada red se anota `"subiendo": "<red>"` en el estado del video 
 `hechas`. Guardar se reintenta ~1 minuto si GitHub o Google fallan (`redes/reintentos.py`). Si no se puede anotar, no se sube. Si una
 corrida encuentra `subiendo` de la anterior, no sabe si salió: no lo repite, lo pone en `dudas`, avisa para revisarlo a mano y conserva el video.
 
+## Probar 2 ganchos en Facebook (prueba A/B)
+Si un release trae, además del video, un `gancho-b.mp4` (el mismo video con otro comienzo), a su hora el publicador sube los dos a
+Facebook como borrador y crea una prueba A/B (`redes/ganchos.py`): Facebook muestra cada uno a gente distinta durante 2 horas
+(`GANCHOS_MINUTOS`), gana el que la gente mira más tiempo y solo ese queda publicado en la página. El título del release dice
+"🧪 Facebook prueba 2 ganchos" y después "ganó el gancho A" o "B"; los números quedan en `"ab"` dentro del estado.
+- YouTube e Instagram reciben siempre el video de siempre (gancho A).
+- La llave `META_...` de la página necesita el permiso `pages_manage_engagement`. "Solo probar" dice si lo tiene.
+- Si falta el permiso o Facebook no acepta la prueba, el video sale normal con el gancho A y el motivo queda en `ab.fallo`.
+- Con pocas vistas el ganador es solo una pista: compara varias pruebas antes de cambiar la forma de escribir.
+
 ## Volver a tener el video de algo ya publicado (para recopilaciones)
 Al publicar, el publicador borra el video adjunto del release (para no llenar GitHub). Si la página lo necesita de nuevo
 (ej. un video "top" que junta los más vistos), agrega en su repo un `recuperar.json` con `[{"release": "<etiqueta>"}, …]`.

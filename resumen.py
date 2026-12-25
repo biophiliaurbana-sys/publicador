@@ -74,6 +74,8 @@ def estado_de(it, momento, pag, ahora):
         return "✅", f"salió en {redes_txt(hechas)}"
     if e.get("vencido"):
         return "❌", f"NO salió en {redes_txt(faltan)}" + (f" (sí en {redes_txt(hechas)})" if hechas else "")
+    if (e.get("ab") or {}).get("id") and "facebook" in faltan:
+        return "🧪", (f"salió en {redes_txt(hechas)}; " if hechas else "") + "Facebook está probando los 2 ganchos"
     if e.get("error"):
         return "⏳", (f"salió en {redes_txt(hechas)}; " if hechas else "") + f"falta {redes_txt(faltan)}, sigo reintentando"
     if momento > ahora:
