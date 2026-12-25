@@ -253,6 +253,17 @@ def pagina_dia():
         out("yt_dia", cols=[h["name"] for h in a.get("columnHeaders", [])], filas=a.get("rows"), error=a.get("error"))
 
 
+def permisos():
+    """Solo mira: qué permisos tiene la llave de la página y si responde la lista de pruebas A/B."""
+    d = meta("debug_token", input_token=META).get("data", {})
+    out("permisos", tipo_llave=d.get("type"), app=d.get("application"), vence=d.get("expires_at"), permisos=d.get("scopes"))
+    yo = meta("me", fields="id")
+    out("ab", respuesta=meta(f"{yo.get('id')}/ab_tests", limit=5))
+
+
+if __name__ == "__main__" and os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "solo_permisos.txt")):
+    permisos()
+    raise SystemExit
 if __name__ == "__main__" and os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "solo_pagina.txt")):
     try:
         pagina_dia()
