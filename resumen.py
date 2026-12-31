@@ -215,6 +215,26 @@ def rearmar_uno(llave, gh_repos, ahora, nombre, armar):
     print(f"vigilante: a {nombre} le faltan videos de hoy → lo mandé a armar de nuevo ({repo} {wf})")
 
 
+def despertar(paginas, ahora, llave, gh_repos):
+    """Echa a andar cada hora el workflow que pide la columna "despertar", si no ha corrido en los últimos 50 minutos."""
+    for nombre, pag in paginas.items():
+        d = pag.get("despertar")
+        if not (llave and d and d["de"] <= ahora.hour <= d["a"]):
+            continue
+        try:
+            ruta = f"/repos/{d['repo']}/actions/workflows/{d['workflow']}"
+            corridas = gh_repos.pedir(llave, "GET", f"{ruta}/runs?per_page=1")["workflow_runs"]
+            if corridas and ahora - datetime.datetime.fromisoformat(corridas[0]["created_at"].replace("Z", "+00:00")) < datetime.timedelta(minutes=50):
+                continue
+            if PRUEBA:
+                print(f"despertar (prueba): echaría a andar {d['workflow']} de {nombre}")
+                continue
+            gh_repos.pedir(llave, "POST", f"{ruta}/dispatches", {"ref": "main"})
+            print(f"despertar: eché a andar {d['workflow']} de {nombre}")
+        except Exception as ex:
+            print(f"despertar: no pude con {nombre} ({' '.join(str(ex).split())[:200]})")
+
+
 def rearmar(items, paginas, otros, ahora, cuando, llave, gh_repos):
     if not llave:
         return
@@ -236,6 +256,7 @@ def rearmar(items, paginas, otros, ahora, cuando, llave, gh_repos):
 def revisar(gh, items, paginas, otros, ahora, cuando, llave, gh_repos, probar_claves):
     hora = ahora.time()
     rearmar(items, paginas, otros, ahora, cuando, llave, gh_repos)
+    despertar(paginas, ahora, llave, gh_repos)
     if PRUEBA or HORA_ALERTA <= hora < HORA_RESUMEN:
         alerta_manana(gh, items, paginas, otros, ahora, cuando, llave, gh_repos)
     if PRUEBA or hora >= HORA_RESUMEN:

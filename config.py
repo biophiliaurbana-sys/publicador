@@ -13,13 +13,15 @@ Pestaña "paginas" de la planilla de la cola (fila 1 = títulos; una fila por p�
   J datos         → (opcional) inputs del workflow, en JSON (ej. {"prueba": false})
   K YouTube antes → (opcional) con cuántos días de anticipación se suben sus videos a YouTube, ya programados
                     (ej. 30). Vacío = lo normal (YT_ANTES_HORAS en publicar.py)
+  L despertar     → (opcional) workflow de ese repo que hay que echar a andar cada hora, y entre qué horas
+                    (ej. "bot.yml 9-23"). El reloj propio de GitHub se atrasa horas; este publicador parte puntual
 
 Pestaña "otros" (opcional): páginas que publican desde su propio repo y dejan un aviso diario (issue con la
 etiqueta "video"); el publicador no las sube, solo las cuenta en el resumen y las relanza si no se armaron:
   A nombre · B repo · C horas (ej. 9:00, 13:00, 20:00) · D armar con · E armar desde · F datos (JSON)
 
 Sin planilla (o sin esas pestañas) se usan los archivos de ejemplo de paginas/*.json y repos.json, si existen."""
-import json, os
+import json, os, re
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
@@ -40,12 +42,12 @@ def _armar(repo, wf, desde, datos):
 def desde_planilla(leer):
     """leer(rango) → filas. Devuelve (paginas, repos, otros) o None si la planilla no tiene la pestaña "paginas"."""
     try:
-        filas = leer("paginas!A2:K")
+        filas = leer("paginas!A2:L")
     except Exception:
         return None
     paginas, repos = {}, []
     for f in filas:
-        f = (f + [""] * 11)[:11]
+        f = (f + [""] * 12)[:12]
         clave = f[0].strip().lower()
         if not clave:
             continue
@@ -59,6 +61,9 @@ def desde_planilla(leer):
             pag["por_dia"] = int(f[5])
         if f[10].strip().isdigit():
             pag["yt_antes_horas"] = int(f[10]) * 24
+        d = re.fullmatch(r"(\S+\.ya?ml)\s+(\d{1,2})-(\d{1,2})", f[11].strip())
+        if d and f[6].strip():
+            pag["despertar"] = {"repo": f[6].strip(), "workflow": d[1], "de": int(d[2]), "a": int(d[3])}
         armar = _armar(f[6], f[7], f[8], f[9])
         if armar:
             pag["armar"] = armar
