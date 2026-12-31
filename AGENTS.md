@@ -88,3 +88,6 @@ Instagram solo deja el Reel como "de prueba" si recibe el video **por enlace** (
 - Variables del repo (no son secretas): `CASILLERO` (nombre del bucket), `CASILLERO_PROVEEDOR` (`projects/<número>/locations/global/workloadIdentityPools/<pool>/providers/<proveedor>`) y `CASILLERO_CUENTA` (correo de la cuenta de servicio, con `roles/storage.objectAdmin` en el bucket, Token Creator sobre sí misma y `workloadIdentityUser` para este repo).
 - El enlace dura 1 hora. Después de usarlo se borra el archivo, y el bucket borra solo todo lo que tenga más de 1 día.
 - Si las variables no están, los Reels normales salen igual y solo el de prueba queda reintentando.
+
+## Buscar música en el catálogo de Instagram (solo mira, no publica)
+*Actions → Buscar música*: canciones separadas por `;` y el nombre del secreto `META_...` de la página. Muestra el `audio_id` de cada una (`buscar_musica.py`). El publicador todavía NO pone música del catálogo al publicar.
