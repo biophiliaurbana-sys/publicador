@@ -1,0 +1,30 @@
+# Busca canciones en el catálogo oficial de Instagram. SOLO MIRA: no publica nada. Se corre a mano. Ver buscar_musica.py.
+name: Buscar música
+
+on:
+  workflow_dispatch:
+    inputs:
+      canciones:
+        description: "Canciones, separadas por punto y coma (Artista - Canción; Otra)"
+        required: true
+      llave:
+        description: "Nombre del secreto con la llave de Meta de la página (ej. META_MI_PAGINA)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  buscar:
+    if: startsWith(inputs.llave, 'META_')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - env:
+          LLAVE_META: ${{ secrets[inputs.llave] }}
+          CANCIONES: ${{ inputs.canciones }}
+        run: python buscar_musica.py "$CANCIONES"
