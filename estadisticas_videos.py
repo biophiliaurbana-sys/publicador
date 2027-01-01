@@ -264,6 +264,10 @@ elif __name__ == "__main__":
             facebook()
         except Exception as e:
             out("error", donde="facebook", detalle=str(e)[:300])
+        try:
+            pagina_dia()
+        except Exception as e:
+            out("error", donde="pagina_dia", detalle=str(e)[:300])
     if YT:
         try:
             youtube()

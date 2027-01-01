@@ -812,7 +812,10 @@ def estadisticas_cifradas():
         for clave, pag in PAGINAS.items():
             if not pag or not pag.get("armar"):
                 continue
-            env = {**os.environ, "NOMBRE": pag.get("nombre", clave), "META": SECRETOS.get(pag.get("meta", ""), "") or "", "YT": ""}
+            if "entrenando" not in (clave + pag.get("nombre", "")).lower():   # esta vez solo Entrenando Mentes
+                continue
+            env = {**os.environ, "NOMBRE": pag.get("nombre", clave), "META": SECRETOS.get(pag.get("meta", ""), "") or "", "YT": "",
+                   "DESDE": "2026-12-08", "RET_DESDE": "2026-12-08", "COM_DESDE": "2026-12-20"}
             if "youtube" in pag.get("redes", []) and pag.get("youtube"):
                 try:
                     env["YT"] = acceso_google(pag["youtube"])
