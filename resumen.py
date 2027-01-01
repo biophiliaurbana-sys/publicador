@@ -9,7 +9,7 @@ Las páginas de la pestaña "otros" publican desde su propio repo: se lee su avi
 con LLAVE_REPOS, si esa llave puede leer los issues de ese repo; si no, el resumen lo dice.
 Además, VIGILANTE: si a una página le faltan videos de hoy, manda a armar de nuevo su repo (columnas "armar con" y
 "armar desde"). Necesita que LLAVE_REPOS tenga permiso Actions: Read and write en esos repos."""
-import datetime, re
+import datetime, json, re, urllib.request
 
 HORA_ALERTA = datetime.time(9, 30)
 HORA_RESUMEN = datetime.time(22, 30)
@@ -215,16 +215,33 @@ def rearmar_uno(llave, gh_repos, ahora, nombre, armar):
     print(f"vigilante: a {nombre} le faltan videos de hoy → lo mandé a armar de nuevo ({repo} {wf})")
 
 
-def despertar(paginas, ahora, llave, gh_repos):
-    """Echa a andar cada hora el workflow que pide la columna "despertar", si no ha corrido en los últimos 50 minutos."""
+def hay_mensajes(token):
+    """¿Le escribieron al bot de Telegram y todavía no lo lee? Solo mira: sin "offset" Telegram no da nada por leído."""
+    try:
+        with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/getUpdates?limit=1", timeout=20) as r:
+            return bool(json.loads(r.read()).get("result"))
+    except Exception as ex:
+        print(f"despertar: no pude mirar Telegram ({type(ex).__name__})")   # sin el detalle: la dirección lleva la llave
+        return False
+
+
+def despertar(paginas, ahora, llave, gh_repos, secretos=None):
+    """Echa a andar cada hora el workflow que pide la columna "despertar", si no ha corrido en los últimos 50 minutos.
+    Si existe el secreto TELEGRAM_<PÁGINA>, también lo echa a andar apenas hay mensajes sin leer, a cualquier hora."""
     for nombre, pag in paginas.items():
         d = pag.get("despertar")
-        if not (llave and d and d["de"] <= ahora.hour <= d["a"]):
+        if not (llave and d):
+            continue
+        token = (secretos or {}).get("TELEGRAM_" + nombre.upper().replace("-", "_"))
+        mensajes = bool(token) and hay_mensajes(token)
+        if not (mensajes or d["de"] <= ahora.hour <= d["a"]):
             continue
         try:
             ruta = f"/repos/{d['repo']}/actions/workflows/{d['workflow']}"
             corridas = gh_repos.pedir(llave, "GET", f"{ruta}/runs?per_page=1")["workflow_runs"]
-            if corridas and ahora - datetime.datetime.fromisoformat(corridas[0]["created_at"].replace("Z", "+00:00")) < datetime.timedelta(minutes=50):
+            ultima = corridas[0] if corridas else None
+            hace_poco = ultima and ahora - datetime.datetime.fromisoformat(ultima["created_at"].replace("Z", "+00:00")) < datetime.timedelta(minutes=50)
+            if hace_poco and not (mensajes and ultima.get("conclusion") == "success"):   # si está corriendo o falló, no insistir
                 continue
             if PRUEBA:
                 print(f"despertar (prueba): echaría a andar {d['workflow']} de {nombre}")
@@ -253,10 +270,10 @@ def rearmar(items, paginas, otros, ahora, cuando, llave, gh_repos):
             print(f"vigilante: no pude revisar {o['nombre']} ({' '.join(str(ex).split())[:200]})")
 
 
-def revisar(gh, items, paginas, otros, ahora, cuando, llave, gh_repos, probar_claves):
+def revisar(gh, items, paginas, otros, ahora, cuando, llave, gh_repos, probar_claves, secretos=None):
     hora = ahora.time()
     rearmar(items, paginas, otros, ahora, cuando, llave, gh_repos)
-    despertar(paginas, ahora, llave, gh_repos)
+    despertar(paginas, ahora, llave, gh_repos, secretos)
     if PRUEBA or HORA_ALERTA <= hora < HORA_RESUMEN:
         alerta_manana(gh, items, paginas, otros, ahora, cuando, llave, gh_repos)
     if PRUEBA or hora >= HORA_RESUMEN:
