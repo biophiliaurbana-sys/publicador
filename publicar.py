@@ -864,7 +864,7 @@ def main():
             print(f"(no pude leer las reproducciones: {' '.join(str(ex).split())[:200]})")
     try:   # avisos del día en la app de GitHub: faltan videos (9:30) y resumen (22:30); ver resumen.py
         resumen.PRUEBA = PRUEBA
-        resumen.revisar(gh, items, PAGINAS, OTROS, ahora, cuando, llave, gh_repos, probar_claves)
+        resumen.revisar(gh, items, PAGINAS, OTROS, ahora, cuando, llave, gh_repos, probar_claves, SECRETOS)
     except Exception as ex:
         print(f"(no pude armar el resumen del día: {' '.join(str(ex).split())[:200]})")
 
