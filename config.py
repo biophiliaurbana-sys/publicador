@@ -15,7 +15,7 @@ Pestaña "paginas" de la planilla de la cola (fila 1 = títulos; una fila por p�
                     (ej. 30). Vacío = lo normal (YT_ANTES_HORAS en publicar.py)
   L despertar     → (opcional) workflow de ese repo que hay que echar a andar cada hora, y entre qué horas
                     (ej. "bot.yml 9-23"). El reloj propio de GitHub se atrasa horas; este publicador parte puntual
-                    Si existe el secreto TELEGRAM_<PÁGINA> (ej. TELEGRAM_MI_GIMNASIO), además lo echa a andar a
+                    Si existe el secreto TELEGRAM_<PÁGINA> (o TELEGRAM_TOKEN, si hay un solo bot), además lo echa a andar a
                     cualquier hora si el bot de Telegram de esa página tiene mensajes sin leer
 
 Pestaña "otros" (opcional): páginas que publican desde su propio repo y dejan un aviso diario (issue con la

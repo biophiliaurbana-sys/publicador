@@ -229,12 +229,12 @@ def hay_mensajes(token):
 
 def despertar(paginas, ahora, llave, gh_repos, secretos=None):
     """Echa a andar cada hora el workflow que pide la columna "despertar", si no ha corrido en los últimos 50 minutos.
-    Si existe el secreto TELEGRAM_<PÁGINA>, también lo echa a andar apenas hay mensajes sin leer, a cualquier hora."""
+    Si existe el secreto TELEGRAM_<PÁGINA> (o TELEGRAM_TOKEN, si hay un solo bot), también lo echa a andar apenas hay mensajes sin leer, a cualquier hora."""
     for nombre, pag in paginas.items():
         d = pag.get("despertar")
         if not (llave and d):
             continue
-        token = (secretos or {}).get("TELEGRAM_" + nombre.upper().replace("-", "_"))
+        token = (secretos or {}).get("TELEGRAM_" + nombre.upper().replace("-", "_")) or (secretos or {}).get("TELEGRAM_TOKEN")
         mensajes = bool(token) and hay_mensajes(token)
         if not (mensajes or d["de"] <= ahora.hour <= d["a"]):
             continue
