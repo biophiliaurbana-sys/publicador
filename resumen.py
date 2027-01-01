@@ -219,7 +219,9 @@ def hay_mensajes(token):
     """¿Le escribieron al bot de Telegram y todavía no lo lee? Solo mira: sin "offset" Telegram no da nada por leído."""
     try:
         with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/getUpdates?limit=1", timeout=20) as r:
-            return bool(json.loads(r.read()).get("result"))
+            hay = bool(json.loads(r.read()).get("result"))
+        print("despertar: Telegram", "tiene mensajes sin leer" if hay else "sin mensajes nuevos")
+        return hay
     except Exception as ex:
         print(f"despertar: no pude mirar Telegram ({type(ex).__name__})")   # sin el detalle: la dirección lleva la llave
         return False
